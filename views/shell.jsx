@@ -3,6 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { LW_LANGUAGES, lwLangInfo, lwUid } from '../data.js';
 import { GroupChip, Ic, lwLeafGroups } from '../components.jsx';
+import { LW_HARD_GROUP } from '../progress.ts';
+
+/* the virtual group of the user's Difficult words, as a chip */
+const LW_HARD_CHIP = { id: LW_HARD_GROUP, name: 'Difficult words', color: '#D6453E' };
 
 const LW_TABS = [
   { id: 'learn', label: 'Learn', icon: Ic.Learn },
@@ -183,17 +187,20 @@ function TabBar({ tab, goTo }) {
 }
 
 /* ---------------- Category view ---------------- */
-function CategoryView({ groups, selected, setSelected, countByGroup, goStudy, ctaLabel = 'Start studying' }) {
+function CategoryView({ groups, selected, setSelected, countByGroup, hardCount = 0, goStudy, ctaLabel = 'Start studying' }) {
   const leafGroups = (lwLeafGroups ? lwLeafGroups(groups) : groups)
     .filter((g) => countByGroup[g.id] > 0);
   const toggle = (id) => {
     setSelected((sel) => sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
   };
-  const allOn = selected.length === leafGroups.length && leafGroups.length > 0;
+  /* "All" means every real group; Difficult words is picked on its own */
+  const allOn = leafGroups.length > 0 && leafGroups.every((g) => selected.includes(g.id));
+  const hardOn = selected.includes(LW_HARD_GROUP);
   const toggleAll = () => {
-    setSelected(allOn ? [] : leafGroups.map((g) => g.id));
+    const ids = allOn ? [] : leafGroups.map((g) => g.id);
+    setSelected(hardOn ? [...ids, LW_HARD_GROUP] : ids);
   };
-  const hasWords = selected.some((id) => countByGroup[id] > 0);
+  const hasWords = selected.some((id) => countByGroup[id] > 0) || (hardOn && hardCount > 0);
 
   return (
     <div className="category">
@@ -202,6 +209,9 @@ function CategoryView({ groups, selected, setSelected, countByGroup, goStudy, ct
           <button className={'chip chip-all' + (allOn ? ' chip-on' : '')} onClick={toggleAll} type="button">
             All
           </button>
+          {(hardCount > 0 || hardOn) && (
+            <GroupChip group={LW_HARD_CHIP} count={hardCount} active={hardOn} onToggle={() => toggle(LW_HARD_GROUP)} />
+          )}
           {leafGroups.map((g) => (
             <GroupChip key={g.id} group={g} groups={groups} count={countByGroup[g.id] || 0}
               active={selected.includes(g.id)} onToggle={() => toggle(g.id)} />

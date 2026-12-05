@@ -13,6 +13,7 @@
    plus LW_FORMS_SUFFIX (lwFormsId), so the progress rules need no change. */
 
 import type { LangCode, PartOfSpeech, Word, WordForms } from './types.ts';
+import { lwInSelection } from './progress.ts';
 
 type FormsKind = 'verb' | 'noun' | 'adjective';
 
@@ -166,13 +167,14 @@ function lwHasForms(words: Pick<Word, 'word' | 'forms' | 'pos'>[], lang: LangCod
    words with forms whose meaning hasn't been studied yet. */
 interface FormsDeck<W> { ready: W[]; due: W[]; waiting: number; nextDue: number | null }
 function lwFormsDeck<W extends Pick<Word, 'id' | 'groupId' | 'word' | 'forms' | 'pos'>>(words: W[], selected: string[],
-  progress: Record<string, { due: number } | undefined>, lang: LangCode | string | null | undefined, now: number): FormsDeck<W> {
+  progress: Record<string, { due: number } | undefined>, lang: LangCode | string | null | undefined, now: number,
+  hardIds?: ReadonlySet<string> | null): FormsDeck<W> {
   const ready: W[] = [];
   const due: W[] = [];
   let waiting = 0;
   let nextDue: number | null = null;
   words.forEach((w) => {
-    if (!selected.includes(w.groupId) || !lwFormPrompts(w, lang).length) return;
+    if (!lwInSelection(w, selected, hardIds) || !lwFormPrompts(w, lang).length) return;
     if (!progress[w.id]) { waiting++; return; }
     ready.push(w);
     const p = progress[lwFormsId(w.id)];

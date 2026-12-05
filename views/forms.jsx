@@ -18,9 +18,9 @@ import { shuffle } from './shared.jsx';
    so typing it gets FillCard's "right word, other form" hint */
 const lwBareLemma = (w) => String(w || '').trim().replace(/^a\s+/i, '');
 
-function FormsView({ words, selected, groupById, progress, recordAnswer, onStatsChange, lang, goLibrary, goCategory, goStudy }) {
+function FormsView({ words, selected, hardIds, groupById, progress, recordAnswer, onStatsChange, lang, goLibrary, goCategory, goStudy }) {
   const now = Date.now();
-  const deck = useMemo(() => lwFormsDeck(words, selected, progress, lang, Date.now()), [words, selected, progress, lang]);
+  const deck = useMemo(() => lwFormsDeck(words, selected, progress, lang, Date.now(), hardIds), [words, selected, progress, lang, hardIds]);
 
   const [queue, setQueue] = useState([]); // word ids still to play this round
   const [current, setCurrent] = useState(null); // { id, step, failed, easy }

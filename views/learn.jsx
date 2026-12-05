@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { LW_KEYS, lwLoad, lwSave } from '../data.js';
-import { lwFormatInterval } from '../progress.ts';
+import { lwFormatInterval, lwInSelection, lwIsHardWord, lwSessionAnswer } from '../progress.ts';
 import { FillCard, Flashcard, Ic, SpeakButton, lwBlankSentence } from '../components.jsx';
 import { LW_LEARN_MODES } from '../nav.ts';
 import { AnswerButtons, shuffle } from './shared.jsx';
@@ -71,14 +71,35 @@ function LearnView({ mode, setMode, modes, stats, studyStats, selectedCount, onP
   );
 }
 
+/* ---------------- Difficult words note ----------------
+   Under a card forgotten more than LW_HARD_LAPSES times: says so and adds the
+   word to (or takes it out of) the virtual group Difficult words. */
+function HardWordNote({ prog, wordId, hardIds, toggleHard }) {
+  if (!toggleHard || !lwIsHardWord(prog)) return null;
+  const on = !!hardIds && hardIds.has(wordId);
+  return (
+    <div className="hard-note" role="note">
+      <span className="hard-note-text">
+        <strong>This word isn't sticking.</strong> Forgotten {prog.lapses} times.
+      </span>
+      <button type="button" className={'btn sm hard-note-btn' + (on ? ' on' : '')}
+        onClick={() => toggleHard(wordId, !on)}
+        title={on ? 'Remove from Difficult words' : 'Drill it with your other difficult words'}>
+        {on ? <><Ic.Check width="15" height="15" /> In Difficult words</> : <><Ic.Plus width="15" height="15" /> Difficult words</>}
+      </button>
+    </div>
+  );
+}
+
 /* ---------------- Study view ---------------- */
-function StudyView({ groups, words, selected, groupById, onStatsChange, direction, progress: wordProgress, recordAnswer, goLibrary, goCategory }) {
-  const pool = useMemo(() => words.filter((w) => selected.includes(w.groupId)), [words, selected]);
+function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, onStatsChange, direction, progress: wordProgress, recordAnswer, goLibrary, goCategory }) {
+  const pool = useMemo(() => words.filter((w) => lwInSelection(w, selected, hardIds)), [words, selected, hardIds]);
 
   const [queue, setQueue] = useState([]);
   const [current, setCurrent] = useState(null);
   const [flipped, setFlipped] = useState(false);
   const [progress, setProgress] = useState({}); // { [wordId]: 'known' | 'unknown' }
+  const [need, setNeed] = useState({}); // missed words: right answers in a row still needed (lwSessionAnswer)
 
   /* start or resume a study session for this pool of words */
   const poolKey = pool.map((w) => w.id).join(',');
@@ -86,11 +107,13 @@ function StudyView({ groups, words, selected, groupById, onStatsChange, directio
     const saved = lwLoad(LW_KEYS.studySession, null);
     if (saved && saved.poolKey === poolKey) {
       setProgress(saved.progress || {});
+      setNeed(saved.need || {});
       setQueue(saved.queue || []);
       setCurrent(saved.current ?? null);
     } else {
       const ids = shuffle(pool.map((w) => w.id));
       setProgress({});
+      setNeed({});
       setQueue(ids.slice(1));
       setCurrent(ids[0] || null);
     }
@@ -101,8 +124,8 @@ function StudyView({ groups, words, selected, groupById, onStatsChange, directio
   /* persist session progress so it survives reloads */
   useEffect(() => {
     if (!pool.length) return;
-    lwSave(LW_KEYS.studySession, { poolKey, queue, current, progress });
-  }, [poolKey, pool.length, queue, current, progress]);
+    lwSave(LW_KEYS.studySession, { poolKey, queue, current, progress, need });
+  }, [poolKey, pool.length, queue, current, progress, need]);
 
   useEffect(() => { setFlipped(false); }, [direction]);
 
@@ -130,11 +153,14 @@ function StudyView({ groups, words, selected, groupById, onStatsChange, directio
   const mark = useCallback((status) => {
     if (!current) return;
     if (status === 'skip') { draw(); return; }
-    recordAnswer(current, status === 'known', 'study');
-    setProgress((p) => ({ ...p, [current]: status }));
-    const nq = status === 'unknown' ? [...queue, current] : queue;
-    advance(nq);
-  }, [current, queue, advance, draw, recordAnswer]);
+    const known = status === 'known';
+    recordAnswer(current, known, 'study');
+    /* a missed word returns after 3–5 cards until it is right twice in a row */
+    const r = lwSessionAnswer(queue, need, current, known);
+    setNeed(r.need);
+    setProgress((p) => ({ ...p, [current]: r.done ? 'known' : 'unknown' }));
+    advance(r.queue);
+  }, [current, queue, need, advance, draw, recordAnswer]);
 
   const shuffleDeck = useCallback(() => {
     if (!current) return;
@@ -147,6 +173,7 @@ function StudyView({ groups, words, selected, groupById, onStatsChange, directio
   const restart = useCallback(() => {
     const ids = shuffle(pool.map((w) => w.id));
     setProgress({});
+    setNeed({});
     setQueue(ids.slice(1));
     setCurrent(ids[0] || null);
     setFlipped(false);
@@ -195,6 +222,7 @@ function StudyView({ groups, words, selected, groupById, onStatsChange, directio
           </div>
         )}
       </div>
+      {entry && <HardWordNote prog={wordProgress[entry.id]} wordId={entry.id} hardIds={hardIds} toggleHard={toggleHard} />}
       {entry && <AnswerButtons prog={wordProgress[entry.id]} wordId={entry.id} onAnswer={mark} />}
     </div>
   );
@@ -205,14 +233,16 @@ function StudyView({ groups, words, selected, groupById, onStatsChange, directio
    of at-risk words from other groups; 'all' plays every due word. Paused groups
    never come up. The queue is fixed when the view opens (most likely forgotten
    first) and holds at most the session size; "Continue" loads the next session.
-   Again sends the word to the back of this session's queue, Know drops it.
+   Again brings the word back after 3–5 cards; it leaves the session after two
+   right answers in a row (lwSessionAnswer). Know on a word not missed drops it.
    Space flips, ← / → answer. */
-function ReviewView({ words, groupById, direction, progress, recordAnswer, now, plan, scope, session, showAll, goStudy, goCategory }) {
+function ReviewView({ words, groupById, direction, progress, recordAnswer, hardIds, toggleHard, now, plan, scope, session, showAll, goStudy, goCategory }) {
   const [queue, setQueue] = useState(null); // null until the first build
   const [budget, setBudget] = useState(session > 0 ? session : Infinity); // new words this session may still take
   const [flipped, setFlipped] = useState(false);
   const [done, setDone] = useState(0);
   const [turn, setTurn] = useState(0); // remounts the card, so a re-queued single word animates in again
+  const needRef = useRef({}); // missed words: right answers in a row still needed
 
   /* due words in this scope, most likely forgotten first (lwReviewQueue) */
   const dueIds = plan.ids;
@@ -241,10 +271,15 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, now, 
     setTurn((n) => n + 1);
     const rest = (q) => q.filter((id) => id !== current);
     if (status === 'skip') { setQueue((q) => [...rest(q), current]); return; }
-    recordAnswer(current, status === 'known', 'review');
+    const known = status === 'known';
+    recordAnswer(current, known, 'review');
     setDone((n) => n + 1);
-    setQueue((q) => (status === 'unknown' ? [...rest(q), current] : rest(q)));
-  }, [current, recordAnswer]);
+    /* gaps count only words that still exist (deleted ones are skipped anyway) */
+    const live = (queue || []).filter((id) => words.some((w) => w.id === id));
+    const r = lwSessionAnswer(live, needRef.current, current, known);
+    needRef.current = r.need;
+    setQueue(r.queue);
+  }, [current, queue, words, recordAnswer]);
 
   const shuffleDeck = useCallback(() => {
     setFlipped(false);
@@ -307,6 +342,7 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, now, 
           </div>
         )}
       </div>
+      {entry && <HardWordNote prog={progress[entry.id]} wordId={entry.id} hardIds={hardIds} toggleHard={toggleHard} />}
       {entry && <AnswerButtons prog={progress[entry.id]} wordId={entry.id} onAnswer={mark} />}
     </div>
   );
@@ -315,14 +351,15 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, now, 
 /* ---------------- Choice view (multiple-choice translation quiz) ----------------
    Plays the selected groups in random order, but only words that are new or due
    by the review schedule: a right answer sets its next review (1 d or more),
-   so it won't come back until then. A wrong answer re-queues it for this round.
+   so it won't come back until then. A wrong answer brings it back after 3–5
+   words, until it is right twice in a row.
    "Practise all anyway" ignores the schedule. Options come from the whole pool. */
 const CHOICE_OPTIONS = 4;
 
 const CHOICE_ADVANCE_DELAY = 700;
 
-function ChoiceView({ words, selected, groupById, direction, progress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
-  const pool = useMemo(() => words.filter((w) => selected.includes(w.groupId)), [words, selected]);
+function ChoiceView({ words, selected, hardIds, groupById, direction, progress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
+  const pool = useMemo(() => words.filter((w) => lwInSelection(w, selected, hardIds)), [words, selected, hardIds]);
 
   const [queue, setQueue] = useState([]);
   const [current, setCurrent] = useState(null);
@@ -337,6 +374,7 @@ function ChoiceView({ words, selected, groupById, direction, progress, recordAns
   progressRef.current = progress;
   const ignoreDueRef = useRef(false); // "Practise all anyway"
   const retryRef = useRef(new Set()); // missed this round, stay in the queue though not due
+  const needRef = useRef({}); // missed words: right answers in a row still needed (lwSessionAnswer)
 
   /* checked when a word comes up, so progress that loads late still filters */
   const playable = useCallback((id) => {
@@ -360,6 +398,7 @@ function ChoiceView({ words, selected, groupById, direction, progress, recordAns
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     ignoreDueRef.current = all;
     retryRef.current = new Set();
+    needRef.current = {};
     const ids = shuffle(pool.map((w) => w.id)).filter(playable);
     setCorrectCount(0);
     setAnsweredCount(0);
@@ -406,13 +445,15 @@ function ChoiceView({ words, selected, groupById, direction, progress, recordAns
     const right = id === current;
     setPickedId(id);
     setAnsweredCount((n) => n + 1);
-    if (right) {
-      setCorrectCount((n) => n + 1);
-      setKnownIds((s) => new Set(s).add(current));
-    } else {
-      retryRef.current.add(current);
-      setQueue((q) => [...q, current]);
-    }
+    /* a missed word returns after 3–5 words until it is right twice in a row */
+    const need = needRef.current;
+    const rand = Math.random();
+    const r = lwSessionAnswer([], need, current, right, rand);
+    needRef.current = r.need;
+    if (right) setCorrectCount((n) => n + 1);
+    else retryRef.current.add(current);
+    if (r.done) setKnownIds((s) => new Set(s).add(current));
+    else setQueue((q) => lwSessionAnswer(q, need, current, right, rand).queue);
     recordAnswer(current, right, 'choice');
     advanceTimer.current = setTimeout(advance, CHOICE_ADVANCE_DELAY);
   }, [pickedId, current, advance, recordAnswer]);
@@ -502,16 +543,16 @@ function ChoiceView({ words, selected, groupById, direction, progress, recordAns
    Same deck mechanics as Study, but only over words that have an example
    sentence AND that sentence contains a recognisable form of the word (so we can
    actually blank it out). The word is typed into the blank: right on the first
-   go = Know (drops from the deck), after "Show answer" = Again (re-queued, so it
-   comes up again). Like Choice, a round has only new or due words (a right answer
+   go = Know (drops from the deck), after "Show answer" = Again (it comes back
+   after 3–5 sentences and leaves after two right answers in a row). Like Choice, a round has only new or due words (a right answer
    keeps a word away for 1 d or more); "Practise all anyway" ignores that. */
-function FillView({ words, selected, groupById, progress: wordProgress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
+function FillView({ words, selected, hardIds, groupById, progress: wordProgress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
   /* eligible: has an example whose text contains a form of the word to blank */
   const pool = useMemo(
-    () => words.filter((w) => selected.includes(w.groupId)
+    () => words.filter((w) => lwInSelection(w, selected, hardIds)
       && w.example && w.example.trim()
       && lwBlankSentence(w.example, w.word)),
-    [words, selected]
+    [words, selected, hardIds]
   );
 
   const [queue, setQueue] = useState([]);
@@ -522,6 +563,8 @@ function FillView({ words, selected, groupById, progress: wordProgress, recordAn
   progressRef.current = wordProgress;
   const ignoreDueRef = useRef(false); // "Practise all anyway"
   const retryRef = useRef(new Set()); // missed this round, stay in the queue though not due
+  const needRef = useRef({}); // missed words: right answers in a row still needed (lwSessionAnswer)
+  const [turn, setTurn] = useState(0); // remounts the card, so a word shown twice in a row starts fresh
 
   /* checked when a word comes up, so progress that loads late still filters */
   const playable = useCallback((id) => {
@@ -533,6 +576,7 @@ function FillView({ words, selected, groupById, progress: wordProgress, recordAn
   const begin = useCallback((all) => {
     ignoreDueRef.current = all;
     retryRef.current = new Set();
+    needRef.current = {};
     const ids = shuffle(pool.map((w) => w.id)).filter(playable);
     setProgress({});
     setRoundSize(ids.length);
@@ -584,11 +628,15 @@ function FillView({ words, selected, groupById, progress: wordProgress, recordAn
   const mark = useCallback((status, info) => {
     if (!current) return;
     if (status === 'skip') { draw(); return; }
-    recordAnswer(current, status === 'known', 'fill', info);
-    if (status === 'unknown') retryRef.current.add(current);
-    setProgress((p) => ({ ...p, [current]: status }));
-    const nq = status === 'unknown' ? [...queue, current] : queue;
-    advance(nq);
+    const known = status === 'known';
+    recordAnswer(current, known, 'fill', info);
+    if (!known) retryRef.current.add(current);
+    /* a missed word returns after 3–5 sentences until it is right twice in a row */
+    const r = lwSessionAnswer(queue, needRef.current, current, known);
+    needRef.current = r.need;
+    setProgress((p) => ({ ...p, [current]: r.done ? 'known' : 'unknown' }));
+    setTurn((n) => n + 1);
+    advance(r.queue);
   }, [current, queue, advance, draw, recordAnswer]);
 
   const shuffleDeck = useCallback(() => {
@@ -620,7 +668,7 @@ function FillView({ words, selected, groupById, progress: wordProgress, recordAn
     <div className="fill">
       <div className="stage">
         {entry ? (
-          <FillCard entry={entry} group={group} blank={blank}
+          <FillCard key={turn} entry={entry} group={group} blank={blank}
             onAnswer={mark} onShuffle={shuffleDeck}
             onGroupClick={goCategory} />
         ) : allDone ? (

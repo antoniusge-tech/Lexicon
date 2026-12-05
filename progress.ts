@@ -220,8 +220,10 @@ interface ReviewQueueArgs {
   words: Pick<Word, 'id' | 'groupId'>[];
   progress: Record<string, MemoryDoc & Pick<Progress, 'due'>>;
   now: Ms;
-  /** ids of the groups selected in Learn */
+  /** ids of the groups selected in Learn (LW_HARD_GROUP stands for the words in hardIds) */
   focus: string[];
+  /** the user's Difficult words */
+  hardIds?: ReadonlySet<string> | null;
   scope: 'focus' | 'all';
   isPaused: (groupId: string) => boolean;
   srs: SrsSettings;
@@ -234,13 +236,13 @@ interface ReviewQueue {
   /** soonest upcoming review in this scope, for the empty state */
   nextDue: Ms | null;
 }
-function lwReviewQueue({ words, progress, now, focus, scope, isPaused, srs }: ReviewQueueArgs): ReviewQueue {
+function lwReviewQueue({ words, progress, now, focus, hardIds, scope, isPaused, srs }: ReviewQueueArgs): ReviewQueue {
   const due: { id: string; focus: boolean; r: number }[] = [];
   let nextDue: Ms | null = null;
   words.forEach((w) => {
     const p = progress[w.id];
     if (!p || isPaused(w.groupId)) return;
-    const inFocus = focus.includes(w.groupId);
+    const inFocus = lwInSelection(w, focus, hardIds);
     if (p.due > now) {
       if ((scope === 'all' || inFocus) && (nextDue === null || p.due < nextDue)) nextDue = p.due;
       return;
@@ -257,6 +259,50 @@ function lwReviewQueue({ words, progress, now, focus, scope, isPaused, srs }: Re
   const room = Math.max(cap - bgN, Math.min(main.length, 1));
   const first = [...main.slice(0, room), ...others.slice(0, bgN)].sort((a, b) => a.r - b.r);
   return { ids: [...first, ...main.slice(room)].map((x) => x.id), ...counts };
+}
+
+/* ---------------- Difficult words ----------------
+   A word forgotten more than LW_HARD_LAPSES times after it was learnt gets a note
+   on its card with "Add to Difficult words". That list (users.hardWords, per
+   language) is a virtual study group: LW_HARD_GROUP in the Learn selection plays
+   these words from whatever groups they are in. */
+const LW_HARD_LAPSES = 4;
+const LW_HARD_GROUP = '__hard__';
+
+function lwIsHardWord(prog: Pick<Progress, 'lapses'> | null | undefined): boolean {
+  return !!prog && (prog.lapses || 0) > LW_HARD_LAPSES;
+}
+
+/* is this word in the Learn selection (its group, or Difficult words)? */
+function lwInSelection(w: Pick<Word, 'id' | 'groupId'>, selected: readonly string[],
+  hardIds?: ReadonlySet<string> | null): boolean {
+  return selected.includes(w.groupId) || (!!hardIds && hardIds.has(w.id) && selected.includes(LW_HARD_GROUP));
+}
+
+/* ---------------- In-session relearning ----------------
+   A missed word comes back after 3–5 other cards and leaves the session only
+   after LW_RELEARN_STREAK right answers in a row (a miss starts the count again).
+   `need` maps word id → right answers still needed; `queue` is the rest of the
+   session without the word just answered. FSRS is untouched: each answer is
+   still recorded as usual. */
+const LW_RELEARN_STREAK = 2;
+const LW_RELEARN_GAP: [number, number] = [3, 5];
+type RelearnNeed = Record<string, number>;
+
+function lwRelearnGap(rand: number = Math.random()): number {
+  const [lo, hi] = LW_RELEARN_GAP;
+  return lo + Math.min(hi - lo, Math.floor(rand * (hi - lo + 1)));
+}
+
+function lwSessionAnswer(queue: readonly string[], need: RelearnNeed, id: string, known: boolean,
+  rand: number = Math.random()): { queue: string[]; need: RelearnNeed; done: boolean } {
+  const left = known ? Math.max(0, (need[id] || 0) - 1) : LW_RELEARN_STREAK;
+  const next = { ...need };
+  if (left > 0) next[id] = left; else delete next[id];
+  const rest = queue.filter((x) => x !== id);
+  if (left === 0) return { queue: rest, need: next, done: true };
+  rest.splice(Math.min(lwRelearnGap(rand), rest.length), 0, id);
+  return { queue: rest, need: next, done: false };
 }
 
 /* a group's words skip Review while it, or its parent group, is paused */
@@ -634,6 +680,8 @@ function lwClipPick<C extends { id: string }>(clips: C[], cardOf: (clip: C) => {
 }
 
 export {
+  LW_HARD_LAPSES, LW_HARD_GROUP, lwIsHardWord, lwInSelection,
+  LW_RELEARN_STREAK, LW_RELEARN_GAP, lwRelearnGap, lwSessionAnswer,
   LW_GRAMMAR_REVIEW_LESSONS, LW_GRAMMAR_REVIEW_TASKS, lwLessonReviewGrade, lwNextLessonSrs, lwLessonReviewQueue,
   lwClipPick, LW_LEVEL_TEST_LEN, LW_LEVEL_TEST_MIN_BANK, LW_CEFR_NAMES, lwLevelTestPick,
   lwLevelIndex, lwLevelTestResult, LW_BADGES, lwBestStreak, lwBadgeMetrics,

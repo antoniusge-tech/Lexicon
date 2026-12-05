@@ -17,7 +17,7 @@ import {
   lwUid, lwUserLangs,
 } from './data.js';
 import {
-  LW_DEFAULT_DAILY_GOAL, LW_LESSON_TASKS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
+  LW_DEFAULT_DAILY_GOAL, LW_HARD_GROUP, LW_LESSON_TASKS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
   LW_XP_LESSON_BONUS, LW_XP_WRONG, lwBadgeMetrics, lwBadgeStates, lwGroupPaused,
   lwLastDays, lwLessonReviewQueue, lwLevel, lwLocalDate, lwNextLessonSrs, lwNextProgress, lwPracticeMs, lwReviewQueue,
   lwSetSrsSettings, lwSrsSettings, lwStatusCounts, lwStreak, lwTotalMs, lwTotalXp,
@@ -542,7 +542,7 @@ function App() {
     if (!lang || !scopedGroups.length) return;
     setSelectedByLang((m) => {
       if (!m[lang]) return m;
-      const kept = m[lang].filter((id) => scopedGroups.some((g) => g.id === id));
+      const kept = m[lang].filter((id) => id === LW_HARD_GROUP || scopedGroups.some((g) => g.id === id));
       return kept.length === m[lang].length ? m : { ...m, [lang]: kept };
     });
   }, [lang, scopedGroups]);
@@ -561,10 +561,27 @@ function App() {
   useEffect(() => { lwSave(LW_KEYS.reviewScope, reviewScope); }, [reviewScope]);
   const isPaused = useCallback((gid) => lwGroupPaused(gid, groupById, groupState), [groupById, groupState]);
   const reviewPlan = useMemo(() => lwReviewQueue({
-    words: scopedWords, progress, now, focus: selected, scope: reviewScope, isPaused, srs,
-  }), [scopedWords, progress, now, selected, reviewScope, isPaused, srs]);
+    words: scopedWords, progress, now, focus: selected, hardIds, scope: reviewScope, isPaused, srs,
+  }), [scopedWords, progress, now, selected, hardIds, reviewScope, isPaused, srs]);
   /* Grammar → Review: completed lessons whose rule is due again (lwLessonReviewQueue) */
   const grammarPlan = useMemo(() => lwLessonReviewQueue(scopedLessons, lessonProgress, now), [scopedLessons, lessonProgress, now]);
+  /* Difficult words (users.hardWords, per language): word ids played by the
+     virtual group LW_HARD_GROUP, added from the note on a card forgotten often */
+  const hardField = lwLangField('hardWords', lang);
+  const hardList = userDoc && userDoc[hardField];
+  const hardIds = useMemo(() => new Set(Array.isArray(hardList) ? hardList : []), [hardList]);
+  const hardCount = useMemo(() => scopedWords.filter((w) => hardIds.has(w.id)).length, [scopedWords, hardIds]);
+  const toggleHard = useCallback((wordId, on) => {
+    const next = new Set(hardIds);
+    if (on) next.add(wordId); else next.delete(wordId);
+    /* drop ids of words that are gone (only once this language's words are loaded) */
+    const ids = [...next].filter((id) => id === wordId || !scopedWords.length || scopedWords.some((w) => w.id === id));
+    updateProfile({ [hardField]: ids });
+    if (on) {
+      setSelected((sel) => (sel.includes(LW_HARD_GROUP) ? sel : [...sel, LW_HARD_GROUP]));
+      pushToast({ kind: 'success', title: 'Added to Difficult words', msg: 'Pick “Difficult words” in Study groups to drill just these.' });
+    }
+  }, [hardIds, hardField, scopedWords, updateProfile, setSelected, pushToast]);
   /* pause or resume reviews of a group (users.groupState, per language) */
   const setGroupPaused = useCallback((gid, paused) => {
     const next = { ...(groupState || {}) };
@@ -582,7 +599,7 @@ function App() {
     const dueCount = srs.session > 0 ? Math.min(srs.session, reviewPlan.ids.length) : reviewPlan.ids.length;
     const statusCounts = lwStatusCounts(progress, scopedWords, now);
     /* Learn → Forms: studied words of the chosen groups whose forms are new or due */
-    const formsDue = lwFormsDeck(scopedWords, selected, progress, lang, now).due.length;
+    const formsDue = lwFormsDeck(scopedWords, selected, progress, lang, now, hardIds).due.length;
     const grammarDue = grammarPlan.ids.length;
     return {
       streak: lwStreak(activity, now),
@@ -597,7 +614,7 @@ function App() {
       totalMs: lwTotalMs(activity),
       week: lwLastDays(activity, now, 7),
     };
-  }, [activity, progress, scopedWords, now, dailyGoal, reviewPlan, srs, selected, lang, grammarPlan]);
+  }, [activity, progress, scopedWords, now, dailyGoal, reviewPlan, srs, selected, hardIds, lang, grammarPlan]);
 
   /* Badges, per language like every other stat: metrics from the current
      language's data; earned ones are kept in users/{uid}.badges (badges_<lang>
@@ -847,7 +864,7 @@ function App() {
   const learnMode = learnModes.some((m) => m.id === nav.learnMode) ? nav.learnMode : 'cards';
   const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
   const learnProps = {
-    words: scopedWords, groupById, direction, progress, recordAnswer,
+    words: scopedWords, groupById, direction, progress, recordAnswer, hardIds, toggleHard,
     goLibrary: () => goTo('library'), goCategory: () => setGroupsOpen(true),
   };
 
@@ -953,7 +970,7 @@ function App() {
       {groupsOpen && (
         <Modal title="Study groups" sheet onClose={() => setGroupsOpen(false)}>
           <CategoryView groups={scopedGroups} selected={scopedSelected} setSelected={setSelected}
-            countByGroup={scopedCountByGroup} ctaLabel="Done" goStudy={() => setGroupsOpen(false)} />
+            countByGroup={scopedCountByGroup} hardCount={hardCount} ctaLabel="Done" goStudy={() => setGroupsOpen(false)} />
         </Modal>
       )}
       {addTextOpen && <AddTextModal isAdmin={isAdmin} onSave={saveText} onClose={() => setAddTextOpen(false)} />}

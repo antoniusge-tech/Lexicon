@@ -54,3 +54,15 @@ html[data-theme="dark"] .mode-pill-count { color: var(--on-primary); }
 .answer-know { background: var(--gradient-cta); color: #fff; box-shadow: 0 14px 28px -12px var(--primary); }
 .answer-know .answer-icon { background: rgb(255 255 255 / 22%); }
 html[data-theme="dark"] .answer-know { color: var(--on-primary); }
+
+/* note under a card forgotten often (HardWordNote) */
+.hard-note {
+  display: flex; align-items: center; gap: 12px; width: 100%; max-width: 440px; margin: -10px auto -12px;
+  padding: 10px 10px 10px 14px; border-radius: var(--radius-lg, 16px);
+  background: color-mix(in srgb, var(--error) 9%, var(--surface-lowest));
+  font-size: 13px; color: var(--on-surface-variant);
+}
+.hard-note-text { flex: 1; min-width: 0; line-height: 1.35; }
+.hard-note-text strong { color: var(--error); font-weight: 700; }
+.hard-note-btn { flex-shrink: 0; gap: 5px; background: var(--surface-lowest); color: var(--error); box-shadow: 0 2px 8px -4px rgb(0 0 0 / 18%); }
+.hard-note-btn.on { background: transparent; color: var(--secondary); box-shadow: none; }
