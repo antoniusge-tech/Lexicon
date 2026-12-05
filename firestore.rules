@@ -200,6 +200,24 @@ service cloud.firestore {
         && progressId == request.auth.uid + '_' + request.resource.data.lessonId;
     }
 
+    // Word requests (Import → Send to admin): a user sends words and the group
+    // they should go to, an admin adds them with their own AI and marks the
+    // request done. Owners create and withdraw their own; only admins update.
+    match /word_requests/{requestId} {
+      function validRequest() {
+        let d = request.resource.data;
+        return d.text is string && d.text.size() > 0 && d.text.size() <= 20000
+          && d.lang is string && d.lang.matches('[a-z]{2}')
+          && d.groupId is string && d.groupId.size() > 0
+          && (!('note' in d) || (d.note is string && d.note.size() <= 1000));
+      }
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending' && validRequest();
+      allow update: if isAdmin();
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
     // AI-квоты: пишет ТОЛЬКО Cloud Function через Admin SDK (обходит правила).
     // Клиент может прочитать свой счётчик (док с id `${uid}_${day}`), но не менять его.
     match /ai_usage/{usageId} {

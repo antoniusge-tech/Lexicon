@@ -296,3 +296,25 @@ export interface Clip {
   quoteTr?: string;
   scene?: string;
 }
+
+/** word_requests/{id}: a user asks an admin to add words (Import → Send to admin). */
+export interface WordRequest {
+  userId: string;
+  username: string;
+  lang: LangCode;
+  groupId: string;
+  /** the group's label when sent ("Parent / Child") */
+  groupName: string;
+  /** one word or phrase per line, any Import format */
+  text: string;
+  note?: string;
+  count: number;
+  status: 'pending' | 'done' | 'rejected';
+  /** server timestamps */
+  createdAt: unknown;
+  updatedAt: unknown;
+  /** words imported when done */
+  added?: number;
+  /** the admin's reason when declined */
+  reply?: string;
+}

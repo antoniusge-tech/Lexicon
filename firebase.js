@@ -71,6 +71,7 @@ const LW_COLLECTIONS = {
   lessonProgress: 'lesson_progress',
   levelQuestions: 'level_questions',
   clips: 'clips',
+  wordRequests: 'word_requests',
 };
 
 /* Legacy accounts (registered before real emails) authenticate via a synthetic
@@ -873,6 +874,41 @@ function lwDeleteReadingProgress(uid, textId) {
   return deleteDoc(ref(LW_COLLECTIONS.readingProgress, uid + '_' + textId));
 }
 
+/* ---------------- Word requests (Import → Send to admin) ----------------
+   A user sends a list of words and the group they should go to; an admin fills
+   them in with their own Gemini key in Import and adds them. word_requests/{id}:
+   {userId, username, lang, groupId, groupName, text, note, count, status:
+   'pending'|'done'|'rejected', createdAt, updatedAt, added?, reply?}. */
+
+function lwSendWordRequest(fields) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  return setDoc(ref(LW_COLLECTIONS.wordRequests, id), {
+    ...fields, lang: fields.lang || lwCurrentLang(), status: 'pending',
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+}
+
+/* a user's own requests (every status), or for an admin every pending one (all languages) */
+function lwWatchWordRequests({ uid, isAdmin }, onChange) {
+  const q = isAdmin
+    ? query(col(LW_COLLECTIONS.wordRequests), where('status', '==', 'pending'))
+    : query(col(LW_COLLECTIONS.wordRequests), where('userId', '==', uid));
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : Date.now());
+  return lwListen(q, isAdmin ? 'word_requests (pending)' : 'word_requests (own)', (snap) => {
+    onChange(lwSnapItems(snap).sort((a, b) => ms(b.createdAt) - ms(a.createdAt)));
+  }, (e) => { console.warn('word_requests: query failed (rules not deployed?)', e.code || e); onChange([]); });
+}
+
+/* admin: mark a request done or rejected */
+function lwUpdateWordRequest(id, fields) {
+  return updateDoc(ref(LW_COLLECTIONS.wordRequests, id), { ...fields, updatedAt: serverTimestamp() });
+}
+
+/* the owner withdraws a request (or clears a finished one) */
+function lwDeleteWordRequest(id) {
+  return deleteDoc(ref(LW_COLLECTIONS.wordRequests, id));
+}
+
 /* ---------------- Admin ---------------- */
 
 /* Fetch all users, plus a words/groups count per user, for the Admin screen. */
@@ -955,6 +991,7 @@ export {
   lwWatchAuth, lwWatchUserDoc, lwUpdateUser, lwAuthInfo, lwSignInWithGoogle,
   lwCreateProfile, lwLinkGoogle, lwUnlinkGoogle, lwAdminFetchUsers, lwAdminSetRole,
   lwAdminFetchAllData, lwAdminSetMembers,
+  lwSendWordRequest, lwWatchWordRequests, lwUpdateWordRequest, lwDeleteWordRequest,
 };
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX,

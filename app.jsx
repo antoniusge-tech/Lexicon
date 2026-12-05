@@ -9,7 +9,7 @@ import {
   lwDeleteReadingProgress, lwDeleteText, lwLogout, lwRecordAnswer, lwSaveLessonProgress,
   lwSaveText, lwSetDoc, lwUpdateUser, lwWatchAuth, lwWatchClips, lwWatchCollection,
   lwWatchLessons, lwWatchUserAndSharedCollection, lwWatchUserCollection, lwWatchUserDoc, lwWatchWords, lwWatchProgress,
-  lwWatchActivity,
+  lwWatchActivity, lwWatchWordRequests,
 } from './firebase.js';
 import {
   LW_KEYS, LW_READING_BATCH, lwAiFillWords, lwAiGenerateBatch, lwCefrField,
@@ -366,6 +366,14 @@ function App() {
     const unsubWords = lwWatchCollection(LW_COLLECTIONS.words, setAllWords);
     return () => { unsubGroups(); unsubWords(); };
   }, [adminImport]);
+
+  /* word requests (Import → Send to admin): an admin watches every pending one,
+     for the badge in the drawer and the Requests tab in Import */
+  const [wordRequests, setWordRequests] = useState([]);
+  useEffect(() => {
+    if (!authUser || !userDoc || userDoc.role !== 'admin') { setWordRequests([]); return; }
+    return lwWatchWordRequests({ uid: authUser.uid, isAdmin: true }, setWordRequests);
+  }, [authUser, userDoc && userDoc.role]);
 
   /* live sync with this user's progress + daily activity */
   useEffect(() => {
@@ -848,6 +856,7 @@ function App() {
       <NavDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}
         tab={tab} learnMode={learnMode} goTo={goTo} stats={stats}
         user={userDoc} isAdmin={isAdmin} wordCount={scopedWords.length} lang={lang} langs={langs} setLang={setLang}
+        requestCount={wordRequests.length}
         theme={theme} onToggleTheme={toggleTheme}
         onGeminiKey={() => { setDrawerOpen(false); setGeminiKeyOpen(true); }} />
       <div className="app-main">
@@ -919,6 +928,7 @@ function App() {
           ) : tab === 'import' ? (
             <ImportView groups={allGroups ? allGroups.filter(inLang) : scopedGroups}
               words={allWords ? allWords.filter(inLang) : scopedWords} uid={authUser.uid} importState={importState} setImportState={setImportState}
+              isAdmin={isAdmin} username={userDoc.username} lang={lang} requests={wordRequests} pushToast={pushToast}
               startAiFill={startImportAiFill} onImport={importWords}
               goLibrary={() => goTo('library')} />
           ) : tab === 'admin' && isAdmin ? (

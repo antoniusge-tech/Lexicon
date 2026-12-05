@@ -85,7 +85,7 @@ function Avatar({ user, className = '' }) {
   return <span className={'avatar ' + className}>{((user && user.username) || '?').slice(0, 1).toUpperCase()}</span>;
 }
 
-function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, wordCount, lang, langs, setLang, theme, onToggleTheme, onGeminiKey }) {
+function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, wordCount, requestCount, lang, langs, setLang, theme, onToggleTheme, onGeminiKey }) {
   useEffect(() => {
     if (!open) return;
     const h = (e) => { if (e.key === 'Escape') onClose(); };
@@ -149,7 +149,8 @@ function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, 
           {item('grammar', Ic.Grammar, 'Grammar', tab === 'grammar',
             stats.grammarDue > 0 && <span className="nav-badge" title="Lessons to review">{stats.grammarDue}</span>)}
           {item('library', Ic.Library, 'Library', tab === 'library', <span className="nav-badge">{wordCount} words</span>)}
-          {item('import', Ic.Plus, 'Import', tab === 'import')}
+          {item('import', Ic.Plus, 'Import', tab === 'import',
+            requestCount > 0 && <span className="nav-badge nav-badge-hot" title="Word requests from users">{requestCount}</span>)}
           {isAdmin && item('admin', Ic.Settings, 'Admin', tab === 'admin')}
         </nav>
 

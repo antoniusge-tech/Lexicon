@@ -1,7 +1,12 @@
-/* import.jsx — Import: paste or upload word lines, preview, AI fill and save. Loaded on demand (lazy) from App. */
+/* import.jsx — Import: paste or upload word lines, preview, AI fill and save;
+   Send to admin (a user asks an admin to add words with the admin's AI) and,
+   for admins, the Requests list. Loaded on demand (lazy) from App. */
 
 import React from 'react';
 import { lwCurrentLang, lwHasGeminiKey, lwLangInfo, lwUid } from '../data.js';
+import {
+  LW_COLLECTIONS, lwDeleteWordRequest, lwSendWordRequest, lwSetDoc, lwUpdateWordRequest, lwWatchWordRequests,
+} from '../firebase.js';
 import { GeminiKeyModal, Ic, lwLeafGroups, lwParseImportLine, lwWordKey } from '../components.jsx';
 
 /* how the forms column is written, per language (forms.ts, lwParseFormsText) */
@@ -12,8 +17,13 @@ const LW_FORMS_IMPORT_HINT = {
 /* Full-page import view. Draft text + chosen group + AI status live in App
    (importState) so a typed/generated list survives leaving the tab; the AI
    fill runs at the App level (startAiFill) and reports back via toast. */
-function ImportView({ groups, words, uid, importState, setImportState, startAiFill, onImport, goLibrary }) {
-  const { text, groupId, status, error } = importState;
+function ImportView({ groups, words, uid, importState, setImportState, startAiFill, onImport, goLibrary,
+  isAdmin, username, lang, requests, pushToast }) {
+  const { text, groupId, status, error, requestId } = importState;
+  const mode = importState.mode === 'send' && !isAdmin ? 'send'
+    : importState.mode === 'requests' && isAdmin ? 'requests' : 'import';
+  const setMode = (m) => setImportState((s) => ({ ...s, mode: m }));
+  const request = requestId ? (requests || []).find((r) => r.id === requestId) || null : null;
   /* an admin also gets other users' private groups: those go last, by owner */
   const foreign = (g) => uid && g.userId !== uid && !g.shared;
   const leafGroups = React.useMemo(() => {
@@ -107,10 +117,60 @@ function ImportView({ groups, words, uid, importState, setImportState, startAiFi
     }));
     // Импортируем и очищаем черновик — иначе текст «не пропадает» до импорта.
     onImport(items, group);
-    setImportState((s) => ({ ...s, text: '', status: 'idle', error: null }));
+    // the list came from a user's request: it is done now
+    if (requestId) {
+      lwUpdateWordRequest(requestId, { status: 'done', added: items.length })
+        .catch((e) => console.error('word request update failed', e));
+      if (pushToast) pushToast({ kind: 'success', title: 'Request done', msg: `${items.length} words added for ${request ? request.username : 'the user'}.` });
+    }
+    setImportState((s) => ({ ...s, text: '', status: 'idle', error: null, requestId: null }));
   };
 
-  const clearText = () => setImportState((s) => ({ ...s, text: '', status: 'idle', error: null }));
+  const clearText = () => setImportState((s) => ({ ...s, text: '', status: 'idle', error: null, requestId: null }));
+
+  /* admin: load a request into the Import form */
+  const openRequest = (r) => setImportState((s) => ({
+    ...s, mode: 'import', text: r.text, groupId: r.groupId, requestId: r.id, status: 'idle', error: null,
+  }));
+
+  const tabs = (
+    <div className="seg import-tabs">
+      <button type="button" className={'seg-btn' + (mode === 'import' ? ' on' : '')} onClick={() => setMode('import')}>Import</button>
+      {isAdmin ? (
+        <button type="button" className={'seg-btn' + (mode === 'requests' ? ' on' : '')} onClick={() => setMode('requests')}>
+          Requests{requests && requests.length ? ` (${requests.length})` : ''}
+        </button>
+      ) : (
+        <button type="button" className={'seg-btn' + (mode === 'send' ? ' on' : '')} onClick={() => setMode('send')}>Send to admin</button>
+      )}
+    </div>
+  );
+
+  if (mode !== 'import') {
+    return (
+      <div className="library import-view">
+        <div className="lib-head">
+          <div>
+            <h1 className="lib-title">{mode === 'send' ? 'Send to admin' : 'Word requests'}</h1>
+            <p className="lib-sub">{mode === 'send'
+              ? 'Send a list of words and pick a group. An admin fills them in with AI and adds them for you.'
+              : 'Lists users asked you to add. Open one in Import, fill it with AI and import.'}</p>
+          </div>
+          <div className="lib-head-actions">
+            <button className="btn btn-soft" onClick={goLibrary}><Ic.Library /> Library</button>
+          </div>
+        </div>
+        {tabs}
+        {mode === 'send' ? (
+          <SendToAdmin groups={groups} uid={uid} username={username} importState={importState}
+            setImportState={setImportState} pushToast={pushToast} />
+        ) : (
+          <WordRequests requests={requests || []} groups={groups} leafGroups={leafGroups} lang={lang}
+            activeId={requestId} onOpen={openRequest} />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="library import-view">
@@ -123,8 +183,16 @@ function ImportView({ groups, words, uid, importState, setImportState, startAiFi
           <button className="btn btn-soft" onClick={goLibrary} disabled={loading}><Ic.Library /> Library</button>
         </div>
       </div>
+      {tabs}
 
       <div className="form">
+      {requestId && (
+        <div className="req-banner">
+          <span>Request from <b>{request ? request.username : '…'}</b>{request && request.note ? ` — “${request.note}”` : ''}. Importing marks it done.</span>
+          <button type="button" className="btn btn-ghost sm" disabled={loading}
+            onClick={() => setImportState((s) => ({ ...s, requestId: null }))}>Detach</button>
+        </div>
+      )}
       <p className="field-hint">
         One line per word. Format: <code>word | transcription | translation | example | example translation | part of speech{LW_FORMS_IMPORT_HINT[lwCurrentLang()] ? ' | forms' : ''}</code>
         {' '}(everything after the translation is optional), or <code>word || translation</code> (no transcription), or <code>word | translation</code>.
@@ -206,6 +274,198 @@ function ImportView({ groups, words, uid, importState, setImportState, startAiFi
         </button>
       </div>
       </div>
+    </div>
+  );
+}
+
+/* the group's label with its parent: "Parent / Child" */
+const lwGroupLabel = (groups, g) => (g.parentId
+  ? ((groups.find((p) => p.id === g.parentId) || {}).name || '?') + ' / ' + g.name
+  : g.name);
+
+const LW_NEW_GROUP = '__new__';
+const LW_GROUP_PALETTE = ['#005da7', '#2F9E8F', '#5B6CE8', '#C9913B', '#B7409B', '#3E8ED0', '#5BA02E', '#D6453E'];
+
+const lwRequestDate = (t) => (t && t.toDate ? t.toDate().toLocaleDateString() : '');
+
+/* Send to admin: a list of words (any format, bare words are fine) plus the
+   user's own group (or a new one, created now) go to word_requests. */
+function SendToAdmin({ groups, uid, username, importState, setImportState, pushToast }) {
+  const text = importState.sendText || '';
+  const note = importState.sendNote || '';
+  const set = (field, v) => setImportState((s) => ({ ...s, [field]: v }));
+  const ownLeaves = React.useMemo(() => lwLeafGroups(groups).filter((g) => g.userId === uid && !g.shared), [groups, uid]);
+  const groupId = importState.sendGroupId && (importState.sendGroupId === LW_NEW_GROUP || ownLeaves.some((g) => g.id === importState.sendGroupId))
+    ? importState.sendGroupId : (ownLeaves[0] ? ownLeaves[0].id : LW_NEW_GROUP);
+  const [newName, setNewName] = React.useState('');
+  const [sending, setSending] = React.useState(false);
+  const [mine, setMine] = React.useState(null);
+
+  React.useEffect(() => lwWatchWordRequests({ uid, isAdmin: false }, setMine), [uid]);
+
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const isNew = groupId === LW_NEW_GROUP;
+  const canSend = lines.length > 0 && !sending && (!isNew || newName.trim()) && text.length <= 20000;
+
+  const send = async () => {
+    if (!canSend) return;
+    setSending(true);
+    try {
+      let gid = groupId;
+      let label;
+      if (isNew) {
+        gid = lwUid() + lwUid();
+        label = newName.trim();
+        await lwSetDoc(LW_COLLECTIONS.groups, {
+          id: gid, name: label, color: LW_GROUP_PALETTE[Math.floor(Math.random() * LW_GROUP_PALETTE.length)],
+          userId: uid, username, shared: false,
+        });
+      } else {
+        label = lwGroupLabel(groups, ownLeaves.find((g) => g.id === gid));
+      }
+      await lwSendWordRequest({
+        userId: uid, username: username || '', groupId: gid, groupName: label,
+        text: lines.join('\n'), note: note.trim(), count: lines.length,
+      });
+      setImportState((s) => ({ ...s, sendText: '', sendNote: '', sendGroupId: gid }));
+      setNewName('');
+      if (pushToast) pushToast({ kind: 'success', title: 'Sent to admin', msg: `${lines.length} words for “${label}”. They will appear in the group once added.` });
+    } catch (e) {
+      console.error('send word request failed', e);
+      alert('Could not send the request: ' + (e && e.message || e));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="form">
+      <p className="field-hint">One word or phrase per line. A translation or a note after <code>|</code> is optional — the admin fills in the rest.</p>
+      <label className="field">
+        <span className="field-label">Words</span>
+        <textarea className="input mono" rows={10} value={text} disabled={sending}
+          placeholder={'house\nto look forward to\nbreakfast | сніданок'}
+          onChange={(e) => set('sendText', e.target.value)} />
+      </label>
+
+      <div className="field">
+        <span className="field-label">Add them to</span>
+        <div className="group-pick">
+          {ownLeaves.map((g) => (
+            <button key={g.id} type="button" disabled={sending}
+              className={'gp-opt' + (g.id === groupId ? ' gp-on' : '')}
+              onClick={() => set('sendGroupId', g.id)}>
+              <span className="chip-dot" style={{ background: g.color }} />
+              {lwGroupLabel(groups, g)}
+            </button>
+          ))}
+          <button type="button" disabled={sending}
+            className={'gp-opt' + (isNew ? ' gp-on' : '')}
+            onClick={() => set('sendGroupId', LW_NEW_GROUP)}>
+            <Ic.Plus width="14" height="14" /> New group
+          </button>
+        </div>
+        {isNew && (
+          <input className="input" value={newName} maxLength={60} placeholder="Group name" disabled={sending}
+            onChange={(e) => setNewName(e.target.value)} style={{ marginTop: 8 }} />
+        )}
+      </div>
+
+      <label className="field">
+        <span className="field-label">Note for the admin (optional)</span>
+        <input className="input" value={note} maxLength={1000} disabled={sending}
+          placeholder="e.g. examples about travel, please"
+          onChange={(e) => set('sendNote', e.target.value)} />
+      </label>
+
+      <div className="form-foot">
+        <button className="btn btn-primary" disabled={!canSend} onClick={send}>
+          {sending ? <span className="spinner" aria-hidden="true" /> : null}
+          Send to admin {lines.length > 0 ? `(${lines.length})` : ''}
+        </button>
+      </div>
+
+      {mine && mine.length > 0 && (
+        <div className="field">
+          <span className="field-label">Your requests</span>
+          <div className="req-list">
+            {mine.map((r) => (
+              <div key={r.id} className="req-item">
+                <div className="req-main">
+                  <div className="req-title">{r.groupName || 'Group'} · {r.count || 0} words
+                    {r.lang && r.lang !== lwCurrentLang() && <small className="gp-owner"> ({lwLangInfo(r.lang).name})</small>}
+                  </div>
+                  <div className="req-sub">
+                    {lwRequestDate(r.createdAt)}{' · '}
+                    {r.status === 'done' ? <span className="req-done">Added{r.added != null ? ` ${r.added}` : ''}</span>
+                      : r.status === 'rejected' ? <span className="req-rejected">Declined{r.reply ? `: ${r.reply}` : ''}</span>
+                      : <span className="req-pending">Waiting for the admin</span>}
+                  </div>
+                </div>
+                <button type="button" className="btn btn-ghost sm"
+                  onClick={() => lwDeleteWordRequest(r.id).catch((e) => alert('Could not remove: ' + (e && e.message || e)))}>
+                  {r.status === 'pending' ? 'Withdraw' : 'Remove'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Admin: every pending request. "Open in Import" loads the list into the Import
+   form with the user's group chosen (admins see every group while Import is open). */
+function WordRequests({ requests, groups, leafGroups, lang, activeId, onOpen }) {
+  const [busy, setBusy] = React.useState(null);
+  const finish = async (r, status) => {
+    let reply = '';
+    if (status === 'rejected') {
+      const answer = window.prompt('Reason for the user (optional):', '');
+      if (answer === null) return;
+      reply = answer.trim();
+    }
+    setBusy(r.id);
+    try {
+      await lwUpdateWordRequest(r.id, { status, ...(reply ? { reply } : {}) });
+    } catch (e) {
+      alert('Could not update the request: ' + (e && e.message || e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!requests.length) return <p className="field-hint">No requests right now.</p>;
+  return (
+    <div className="req-list">
+      {requests.map((r) => {
+        const otherLang = (r.lang || 'en') !== lang;
+        const group = leafGroups.find((g) => g.id === r.groupId);
+        const preview = r.text.split('\n').slice(0, 6).join(', ');
+        return (
+          <div key={r.id} className={'req-item' + (r.id === activeId ? ' req-active' : '')}>
+            <div className="req-main">
+              <div className="req-title">
+                <b>{r.username || 'user'}</b> → {group ? lwGroupLabel(groups, group) : (r.groupName || 'group')} · {r.count || 0} words
+                {otherLang && <small className="gp-owner"> ({lwLangInfo(r.lang).name})</small>}
+              </div>
+              <div className="req-sub">{lwRequestDate(r.createdAt)}{r.note ? ` · “${r.note}”` : ''}</div>
+              <div className="req-preview">{preview}{r.text.split('\n').length > 6 ? '…' : ''}</div>
+              {otherLang ? <p className="field-hint">Switch to this language to import it.</p>
+                : !group && <p className="field-hint">The group no longer exists.</p>}
+            </div>
+            <div className="req-actions">
+              <button type="button" className="btn btn-primary sm" disabled={otherLang || !group || busy === r.id}
+                onClick={() => onOpen(r)}>Open in Import</button>
+              <button type="button" className="btn btn-soft sm" disabled={busy === r.id}
+                onClick={() => finish(r, 'done')}>Mark done</button>
+              <button type="button" className="btn btn-ghost sm" disabled={busy === r.id}
+                onClick={() => finish(r, 'rejected')}>Decline</button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

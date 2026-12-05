@@ -75,3 +75,22 @@ html[data-theme="dark"] .fab { color: var(--on-primary); }
 .practice { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .practice-stage { --card-h: min(420px, 60dvh); min-height: var(--card-h); }
 .practice-done { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 0; text-align: center; color: var(--secondary); }
+
+/* Import → Send to admin / Requests */
+.import-tabs { align-self: flex-start; width: fit-content; margin-bottom: 16px; }
+.req-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--surface-low); color: var(--on-surface); font-size: 14px; }
+.req-list { display: flex; flex-direction: column; gap: 10px; }
+.req-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--surface-lowest); box-shadow: var(--shadow-ambient); }
+.req-item.req-active { box-shadow: 0 0 0 2px var(--primary); }
+.req-main { min-width: 0; flex: 1; }
+.req-title { font-weight: 600; color: var(--on-surface); }
+.req-sub { font-size: 13px; color: var(--on-surface-variant); margin-top: 2px; }
+.req-preview { font-size: 13px; color: var(--on-surface-variant); margin-top: 6px; overflow-wrap: anywhere; }
+.req-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.req-pending { color: var(--primary); }
+.req-done { color: var(--secondary); font-weight: 600; }
+.req-rejected { color: var(--error); }
+@media (max-width: 600px) {
+  .req-item { flex-direction: column; }
+  .req-actions { flex-direction: row; flex-wrap: wrap; }
+}
