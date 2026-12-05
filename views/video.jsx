@@ -4,7 +4,10 @@ import { useState, useEffect, useRef } from 'react';
 import { LW_KEYS, lwLoad, lwSave } from '../data.js';
 import { LW_XP_CORRECT, LW_XP_WRONG, lwClipPick } from '../progress.ts';
 import { lwFindCardForClip, lwSplitQuote, readingTokensMatch } from '../reading.ts';
-import { Ic, Modal, SpeakButton, YouTubeClip } from '../components.jsx';
+import { SpeakButton } from '../components/cards.jsx';
+import { Ic } from '../components/icons.jsx';
+import { Modal } from '../components/ui.jsx';
+import { YouTubeClip } from '../components/youtube.jsx';
 import { AnswerButtons, lwLazy } from './shared.jsx';
 
 /* admin-only, loaded on demand */

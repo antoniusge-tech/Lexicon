@@ -7,7 +7,7 @@ import {
   LW_CEFR_NAMES, LW_LEVEL_TEST_LEN, LW_LEVEL_TEST_MIN_BANK, lwLevelIndex,
   lwLevelTestPick, lwLevelTestResult,
 } from '../progress.ts';
-import { Ic } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
 import { lwLazy, shuffle } from './shared.jsx';
 
 /* admin-only, loaded on demand */

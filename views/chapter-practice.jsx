@@ -3,10 +3,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { lwUtterance } from '../data.js';
 import { lwCheckFill } from '../progress.ts';
-import { lwSplitQuote, readingTokensMatch } from '../reading.ts';
-import {
-  Ic, lwCanRecognize, lwListenOnce, lwMatchSpoken, lwSpeechTokens, lwUnmark,
-} from '../components.jsx';
+import { lwMatchSpoken, lwSpeechTokens, lwSplitQuote, readingTokensMatch } from '../reading.ts';
+import { Ic } from '../components/icons.jsx';
+import { lwUnmark } from '../components/lesson-body.jsx';
+import { lwCanRecognize, lwListenOnce } from '../components/speech.jsx';
 import { shuffle } from './shared.jsx';
 
 /* ---------------- Chapter practice ----------------

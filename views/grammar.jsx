@@ -6,7 +6,8 @@ import {
   LW_GRAMMAR_REVIEW_LESSONS, LW_GRAMMAR_REVIEW_TASKS, LW_LESSON_TASKS, LW_XP_LESSON_BONUS,
   lwCheckFill, lwFormatInterval, lwLessonStatus, lwLessonTopics,
 } from '../progress.ts';
-import { Ic, LessonBody } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { LessonBody } from '../components/lesson-body.jsx';
 import { lwLazy, shuffle } from './shared.jsx';
 
 /* admin-only, loaded on demand */

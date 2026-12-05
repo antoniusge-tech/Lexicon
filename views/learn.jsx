@@ -3,7 +3,9 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { LW_KEYS, lwLoad, lwSave } from '../data.js';
 import { lwFormatInterval, lwInSelection, lwIsHardWord, lwSessionAnswer } from '../progress.ts';
-import { FillCard, Flashcard, Ic, SpeakButton, lwBlankSentence } from '../components.jsx';
+import { FillCard, Flashcard, SpeakButton } from '../components/cards.jsx';
+import { Ic } from '../components/icons.jsx';
+import { lwBlankSentence } from '../words.ts';
 import { LW_LEARN_MODES } from '../nav.ts';
 import { AnswerButtons, shuffle } from './shared.jsx';
 

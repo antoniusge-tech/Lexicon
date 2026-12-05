@@ -3,9 +3,10 @@
 import React from 'react';
 import { LW_LESSON_TASKS } from '../progress.ts';
 import { lwAiGenerateLesson, lwAiRegenerateTask, lwHasGeminiKey, lwNormTask } from '../data.js';
-import {
-  GeminiKeyModal, Ic, LW_COLLOC_AI_MSG, LW_FORMULA_KINDS, LessonBody,
-} from '../components.jsx';
+import { LW_COLLOC_AI_MSG } from '../components/colloc-form.jsx';
+import { Ic } from '../components/icons.jsx';
+import { LessonBody, LW_FORMULA_KINDS } from '../components/lesson-body.jsx';
+import { GeminiKeyModal } from '../components/word-form.jsx';
 
 const lwEmptyTask = (type = 'choice') => (type === 'fill'
   ? { type: 'fill', q: '', answers: [''], why: '' }

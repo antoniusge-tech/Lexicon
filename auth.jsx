@@ -4,7 +4,7 @@ import React from 'react';
 import {
   lwCreateProfile, lwLogin, lwLogout, lwRegister, lwResetPassword, lwSignInWithGoogle,
 } from './firebase.js';
-import { Ic } from './components.jsx';
+import { Ic } from './components/icons.jsx';
 
 function lwAuthErrorMessage(err) {
   if (err && err.code === 'lw/username-taken') return err.message;

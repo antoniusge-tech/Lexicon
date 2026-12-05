@@ -6,7 +6,9 @@ import {
   lwDeleteWordsByGroup, lwSetDoc,
 } from '../firebase.js';
 import { lwDocLang, lwLangInfo } from '../data.js';
-import { Ic, Modal, WordForm } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { Modal } from '../components/ui.jsx';
+import { WordForm } from '../components/word-form.jsx';
 import { LW_ROLE_LABEL } from './shared.jsx';
 import { GroupForm } from './shell.jsx';
 

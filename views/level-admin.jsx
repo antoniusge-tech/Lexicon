@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.js';
 import { lwLangInfo, lwUid } from '../data.js';
 import { LW_CEFR_ALL, LW_CEFR_NAMES, LW_LEVEL_TEST_MIN_BANK, lwLevelIndex } from '../progress.ts';
-import { Ic, Modal } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { Modal } from '../components/ui.jsx';
 
 const lwEmptyLevelQuestion = (level) => ({ level: level || 'B1', skill: 'grammar', q: '', options: ['', '', '', ''], answer: 0, why: '' });
 

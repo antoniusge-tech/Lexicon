@@ -11,7 +11,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { lwFormatInterval } from '../progress.ts';
 import { lwFormPrompts, lwFormsDeck, lwFormsId, lwFormsLabel } from '../forms.ts';
-import { FillCard, Ic } from '../components.jsx';
+import { FillCard } from '../components/cards.jsx';
+import { Ic } from '../components/icons.jsx';
 import { shuffle } from './shared.jsx';
 
 /* the dictionary form without the Romanian infinitive particle (a lucra → lucra),

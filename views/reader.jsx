@@ -11,10 +11,12 @@ import {
   LW_LETTERS, lwCleanGutenberg, lwFindCardForClip, lwMatchOwnWord, lwPaginate,
   lwSplitChapters, lwSplitSentences, lwTokenize, lwWordCount, readingTokensMatch,
 } from '../reading.ts';
-import {
-  GeminiKeyModal, Ic, Modal, PronunciationCheck, SpeakButton, WordForm, lwCanRecognize,
-  lwLeafGroups,
-} from '../components.jsx';
+import { SpeakButton } from '../components/cards.jsx';
+import { Ic } from '../components/icons.jsx';
+import { lwCanRecognize, PronunciationCheck } from '../components/speech.jsx';
+import { Modal } from '../components/ui.jsx';
+import { GeminiKeyModal, WordForm } from '../components/word-form.jsx';
+import { lwLeafGroups } from '../words.ts';
 import {
   LW_IMPORT_ERROR_MSG, LW_READING_ERROR_MSG, LW_READING_GROUP, LW_READING_GROUP_NAME,
   StatusBadge,

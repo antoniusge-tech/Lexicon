@@ -2,7 +2,7 @@
 
 import React, { Suspense } from 'react';
 import { LW_RELEARN_MS, lwFormatInterval, lwNextProgress } from '../progress.ts';
-import { Ic } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
 
 /* A component whose code is a separate file, fetched the first time it renders
    (admin screens, editors, Import), so the main bundle stays smaller. A spinner

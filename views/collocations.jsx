@@ -5,7 +5,9 @@ import {
   LW_XP_CORRECT, LW_XP_WRONG, lwCollocLive, lwCollocPick, lwCollocPlayable,
   lwCollocRoundPhrases,
 } from '../progress.ts';
-import { Ic, Modal, SpeakButton } from '../components.jsx';
+import { SpeakButton } from '../components/cards.jsx';
+import { Ic } from '../components/icons.jsx';
+import { Modal } from '../components/ui.jsx';
 import { LW_LIB_PAGE, shuffle } from './shared.jsx';
 
 /* ---------------- Collocations: catalog (Library), entry sheet, game (Learn) ---------------- */

@@ -8,10 +8,12 @@ import { LW_KEYS, lwAiFillForms, lwAiTagPos, lwCurrentLang, lwHasGeminiKey, lwLo
 import { lwFormSlots, lwFormsId, lwFormsLabel } from '../forms.ts';
 import { lwLocalDate, lwWordMastery, lwWordStatus } from '../progress.ts';
 import { lwFindCardForClip } from '../reading.ts';
-import {
-  ActionsMenu, CollocForm, Flashcard, GeminiKeyModal, Ic, Modal, PhotoFill, SpeakButton,
-  WordForm, lwLeafGroups,
-} from '../components.jsx';
+import { Flashcard, PhotoFill, SpeakButton } from '../components/cards.jsx';
+import { CollocForm } from '../components/colloc-form.jsx';
+import { Ic } from '../components/icons.jsx';
+import { ActionsMenu, Modal } from '../components/ui.jsx';
+import { GeminiKeyModal, WordForm } from '../components/word-form.jsx';
+import { lwLeafGroups } from '../words.ts';
 import {
   AnswerButtons, LW_IMPORT_ERROR_MSG, LW_LIB_PAGE, LW_STATUS_LABEL, StatusBadge,
 } from './shared.jsx';

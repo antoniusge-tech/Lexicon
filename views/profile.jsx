@@ -10,7 +10,9 @@ import {
   LW_BACKGROUND_OPTIONS, LW_CEFR_ALL, LW_GOAL_OPTIONS, LW_RETENTION_OPTIONS,
   LW_SESSION_OPTIONS, LW_XP_GOAL_BONUS, lwFormatDuration,
 } from '../progress.ts';
-import { Ic, Modal, VoicePicker, WeekChart } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { VoicePicker } from '../components/speech.jsx';
+import { Modal, WeekChart } from '../components/ui.jsx';
 import { LW_ROLE_LABEL } from './shared.jsx';
 import { Avatar } from './shell.jsx';
 

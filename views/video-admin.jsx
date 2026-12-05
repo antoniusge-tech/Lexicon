@@ -3,9 +3,10 @@
 import { useState, useRef } from 'react';
 import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.js';
 import { LW_POS, lwLangInfo, lwUid } from '../data.js';
-import {
-  Ic, Modal, YouTubeClip, lwFormatTime, lwParseTime, lwParseYouTube,
-} from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { Modal } from '../components/ui.jsx';
+import { YouTubeClip } from '../components/youtube.jsx';
+import { lwFormatTime, lwParseTime, lwParseYouTube } from '../youtube.ts';
 import { ClipQuote } from './video.jsx';
 
 function ClipsAdmin({ clips, lang, uid, pushToast, onBack }) {

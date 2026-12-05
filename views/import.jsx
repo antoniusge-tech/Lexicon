@@ -7,7 +7,9 @@ import { lwCurrentLang, lwHasGeminiKey, lwLangInfo, lwUid } from '../data.js';
 import {
   LW_COLLECTIONS, lwDeleteWordRequest, lwSendWordRequest, lwSetDoc, lwUpdateWordRequest, lwWatchWordRequests,
 } from '../firebase.js';
-import { GeminiKeyModal, Ic, lwLeafGroups, lwParseImportLine, lwWordKey } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { GeminiKeyModal } from '../components/word-form.jsx';
+import { lwLeafGroups, lwParseImportLine, lwWordKey } from '../words.ts';
 
 /* how the forms column is written, per language (forms.ts, lwParseFormsText) */
 const LW_FORMS_IMPORT_HINT = {

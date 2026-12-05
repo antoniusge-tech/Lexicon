@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { LW_LANGUAGES, lwLangInfo, lwUid } from '../data.js';
-import { GroupChip, Ic, lwLeafGroups } from '../components.jsx';
+import { Ic } from '../components/icons.jsx';
+import { GroupChip } from '../components/ui.jsx';
+import { lwLeafGroups } from '../words.ts';
 import { LW_HARD_GROUP } from '../progress.ts';
 
 /* the virtual group of the user's Difficult words, as a chip */

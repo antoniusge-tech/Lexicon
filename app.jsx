@@ -24,9 +24,10 @@ import {
 } from './progress.ts';
 import { lwWordCount, lwWordsIndex } from './reading.ts';
 import { lwFormsDeck, lwFormsToText, lwHasForms } from './forms.ts';
-import {
-  GeminiKeyModal, Ic, Modal, lwLeafGroups, lwParseImportLine,
-} from './components.jsx';
+import { Ic } from './components/icons.jsx';
+import { Modal } from './components/ui.jsx';
+import { GeminiKeyModal } from './components/word-form.jsx';
+import { lwLeafGroups, lwParseImportLine } from './words.ts';
 import { AuthView, ChooseUsernameView } from './auth.jsx';
 import { LW_LEARN_MODES, LW_SCREENS, lwHashToNav, lwNavToHash, lwNormNav } from './nav.ts';
 import {
