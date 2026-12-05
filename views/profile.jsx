@@ -2,10 +2,10 @@
 
 import { useState, useRef } from 'react';
 import { lwDeleteAccount, lwLinkGoogle, lwUnlinkGoogle } from '../firebase.js';
-import {
-  LW_KEYS, LW_LANGUAGES, lwCefrField, lwFileToPhoto, lwHasGeminiKey, lwLangField,
-  lwLangInfo,
-} from '../data.js';
+import { LW_KEYS } from '../storage.js';
+import { LW_LANGUAGES, lwCefrField, lwLangField, lwLangInfo } from '../lang.js';
+import { lwHasGeminiKey } from '../ai.js';
+import { lwFileToPhoto } from '../photo.js';
 import {
   LW_BACKGROUND_OPTIONS, LW_CEFR_ALL, LW_GOAL_OPTIONS, LW_RETENTION_OPTIONS,
   LW_SESSION_OPTIONS, LW_XP_GOAL_BONUS, lwFormatDuration,

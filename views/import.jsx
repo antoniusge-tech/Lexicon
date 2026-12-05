@@ -3,7 +3,9 @@
    for admins, the Requests list. Loaded on demand (lazy) from App. */
 
 import React from 'react';
-import { lwCurrentLang, lwHasGeminiKey, lwLangInfo, lwUid } from '../data.js';
+import { lwUid } from '../storage.js';
+import { lwCurrentLang, lwLangInfo } from '../lang.js';
+import { lwHasGeminiKey } from '../ai.js';
 import {
   LW_COLLECTIONS, lwDeleteWordRequest, lwSendWordRequest, lwSetDoc, lwUpdateWordRequest, lwWatchWordRequests,
 } from '../firebase.js';

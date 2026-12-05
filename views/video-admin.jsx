@@ -2,7 +2,8 @@
 
 import { useState, useRef } from 'react';
 import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.js';
-import { LW_POS, lwLangInfo, lwUid } from '../data.js';
+import { lwUid } from '../storage.js';
+import { LW_POS, lwLangInfo } from '../lang.js';
 import { Ic } from '../components/icons.jsx';
 import { Modal } from '../components/ui.jsx';
 import { YouTubeClip } from '../components/youtube.jsx';

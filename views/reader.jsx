@@ -2,10 +2,12 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { lwGetChapter, lwSaveReadingProgress } from '../firebase.js';
+import { LW_KEYS, lwLoad, lwSave, lwUid } from '../storage.js';
+import { LW_CEFR_LEVELS } from '../lang.js';
 import {
-  LW_CEFR_LEVELS, LW_KEYS, LW_TEXT_LENGTHS, LW_TEXT_TOPICS, lwAiLookupWord,
-  lwAiTranslateSentences, lwHasGeminiKey, lwLoad, lwSave, lwUid, lwUtterance,
-} from '../data.js';
+  LW_TEXT_LENGTHS, LW_TEXT_TOPICS, lwAiLookupWord, lwAiTranslateSentences, lwHasGeminiKey,
+} from '../ai.js';
+import { lwUtterance } from '../speech.js';
 import { LW_CEFR_ALL, lwWordStatus } from '../progress.ts';
 import {
   LW_LETTERS, lwCleanGutenberg, lwFindCardForClip, lwMatchOwnWord, lwPaginate,

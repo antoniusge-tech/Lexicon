@@ -4,11 +4,11 @@
 
 /* ---------------- Common ---------------- */
 
-/** Learning languages (LW_LANGUAGES in data.js). Docs without `lang` are English. */
+/** Learning languages (LW_LANGUAGES in lang.js). Docs without `lang` are English. */
 export type LangCode = 'en' | 'ro';
 export type Role = 'user' | 'premium' | 'admin';
 export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
-/** LW_POS in data.js; '' when unknown. */
+/** LW_POS in lang.js; '' when unknown. */
 export type PartOfSpeech = 'noun' | 'verb' | 'adjective' | 'adverb' | 'phrasal verb' | 'phrase' | 'idiom' | 'other' | '';
 /** Epoch milliseconds. */
 export type Ms = number;

@@ -1,7 +1,7 @@
 /* components/colloc-form.jsx — create/edit a collocation (CollocForm) */
 
 import React from 'react';
-import { lwAiSuggestCollocations, lwHasGeminiKey } from '../data.js';
+import { lwAiSuggestCollocations, lwHasGeminiKey } from '../ai.js';
 import { lwCollocKey, lwCollocPartner, lwFindPhraseCards } from '../reading.ts';
 import { Ic } from './icons.jsx';
 import { GeminiKeyModal } from './word-form.jsx';

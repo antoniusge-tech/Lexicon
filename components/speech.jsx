@@ -2,10 +2,11 @@
    (lwListenOnce) and the pronunciation check */
 
 import React from 'react';
+import { lwLangInfo } from '../lang.js';
 import {
-  lwLangInfo, lwLangVoices, lwOnVoicesChanged, lwSaveVoiceSettings, lwUtterance, lwVoiceAccent,
+  lwLangVoices, lwOnVoicesChanged, lwSaveVoiceSettings, lwUtterance, lwVoiceAccent,
   lwVoiceScore, lwVoiceSettings,
-} from '../data.js';
+} from '../speech.js';
 import { lwMatchSpoken, lwSpeechTokens } from '../reading.ts';
 import { Ic } from './icons.jsx';
 

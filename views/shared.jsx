@@ -31,7 +31,7 @@ function shuffle(arr) {
 
 const LW_ROLE_LABEL = { admin: 'Admin', premium: 'Premium', user: 'User' };
 
-/* Human-readable reading-generation errors, keyed by the .code set in data.js.
+/* Human-readable reading-generation errors, keyed by the .code set in ai.js.
    Reused by the reading tab's inline hints and by the toast messages. */
 const LW_READING_ERROR_MSG = {
   quota: 'Daily Gemini limit reached. Try again later.',

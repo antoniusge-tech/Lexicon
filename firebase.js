@@ -12,7 +12,8 @@ import {
   initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, query,
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
-import { lwCurrentLang, lwRoIpa } from './data.js';
+import { lwCurrentLang } from './lang.js';
+import { lwRoIpa } from './ipa.ts';
 import { lwCacheGet, lwCacheSet } from './idb-cache.js';
 import {
   lwDeltaCountOk, lwDeltaFullDue, lwDeltaList, lwEmptyDeltaCache, lwNormDeltaCache,

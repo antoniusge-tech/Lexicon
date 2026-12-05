@@ -1,7 +1,7 @@
 /* learn.jsx — Learn: Cards (StudyView), Review, Choice and Fill, inside LearnView. */
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { LW_KEYS, lwLoad, lwSave } from '../data.js';
+import { LW_KEYS, lwLoad, lwSave } from '../storage.js';
 import { lwFormatInterval, lwInSelection, lwIsHardWord, lwSessionAnswer } from '../progress.ts';
 import { FillCard, Flashcard, SpeakButton } from '../components/cards.jsx';
 import { Ic } from '../components/icons.jsx';

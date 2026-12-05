@@ -4,7 +4,9 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   LW_COLLECTIONS, lwDeleteDoc, lwDeleteProgressForWords, lwDeleteWordsByGroup, lwSetDoc,
 } from '../firebase.js';
-import { LW_KEYS, lwAiFillForms, lwAiTagPos, lwCurrentLang, lwHasGeminiKey, lwLoad, lwSave, lwWordOfTheDay } from '../data.js';
+import { LW_KEYS, lwLoad, lwSave } from '../storage.js';
+import { lwCurrentLang } from '../lang.js';
+import { lwAiFillForms, lwAiTagPos, lwHasGeminiKey } from '../ai.js';
 import { lwFormSlots, lwFormsId, lwFormsLabel } from '../forms.ts';
 import { lwLocalDate, lwWordMastery, lwWordStatus } from '../progress.ts';
 import { lwFindCardForClip } from '../reading.ts';
@@ -13,7 +15,7 @@ import { CollocForm } from '../components/colloc-form.jsx';
 import { Ic } from '../components/icons.jsx';
 import { ActionsMenu, Modal } from '../components/ui.jsx';
 import { GeminiKeyModal, WordForm } from '../components/word-form.jsx';
-import { lwLeafGroups } from '../words.ts';
+import { lwLeafGroups, lwWordOfTheDay } from '../words.ts';
 import {
   AnswerButtons, LW_IMPORT_ERROR_MSG, LW_LIB_PAGE, LW_STATUS_LABEL, StatusBadge,
 } from './shared.jsx';

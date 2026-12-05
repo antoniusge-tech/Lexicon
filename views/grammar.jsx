@@ -1,7 +1,7 @@
 /* grammar.jsx — Grammar: lesson list, lesson and its test. */
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { LW_KEYS, lwLoad, lwSave } from '../data.js';
+import { LW_KEYS, lwLoad, lwSave } from '../storage.js';
 import {
   LW_GRAMMAR_REVIEW_LESSONS, LW_GRAMMAR_REVIEW_TASKS, LW_LESSON_TASKS, LW_XP_LESSON_BONUS,
   lwCheckFill, lwFormatInterval, lwLessonStatus, lwLessonTopics,

@@ -1,191 +1,15 @@
-/* data.js — local (per-device) keys + helpers for AppLearnWords */
+/* ai.js — Gemini helpers: the personal key, lwGeminiJson and every lwAi* call (word fills, forms, tags, lookups, collocations, lessons, reading texts) */
 
-import { lwWordStatus } from './progress.ts';
-import { lwNormLetters } from './reading.ts';
 import { LW_FORMS_AI_HINT, LW_FORMS_AI_SCHEMA, lwNormForms } from './forms.ts';
 import { lwAiError, lwGeminiCall } from './gemini.ts';
-import { lwRoIpa } from './ipa.ts';
-
-const LW_KEYS = {
-  theme: 'lw_theme_v1',
-  selected: 'lw_selected_groups_v1',
-  direction: 'lw_study_direction_v1',
-  studySession: 'lw_study_session_v1',
-  geminiKey: 'lw_gemini_key_v1', // личный API-ключ Gemini пользователя (только его устройство)
-  nav: 'lw_nav_v1', // {tab, learnMode} — last screen and Learn sub-mode
-  library: 'lw_library_v1', // {view, status, groupId, sort} — Library filters
-  wotd: 'lw_word_of_day_v1', // {date, wordId} — keeps the word of the day stable all day
-  readerGroup: 'lw_reader_group_v1', // group that "+ Add to cards" in the reader puts words into
-  trCache: 'lw_reader_tr_v1', // {key: [ru sentences]} — paragraph translations, newest last
-  grammar: 'lw_grammar_v1', // {level, saved} — Grammar list filters
-  videoMode: 'lw_video_mode_v1', // 'flip' | 'type' — how Learn → Video asks
-  voice: 'lw_voice_v1', // {voiceURI, rate} — speech voice for this device ('' = auto)
-  reviewScope: 'lw_review_scope_v1', // 'focus' | 'all' — which due words Learn → Review plays
-  reading: 'lw_reading_cards_v1', // последняя пачка сгенерированных текстов-карточек
-};
+import { LW_CEFR_LEVELS, LW_POS, lwCurrentLang, lwLangInfo, lwNormPos } from './lang.js';
+import { LW_KEYS, lwLoad, lwSave, lwUid } from './storage.js';
 
 /* Сколько текстов-карточек генерировать за один прогон в разделе Reading.
    Держим небольшим (3 запроса к Gemini за раз), чтобы не выедать дневную квоту
    бесплатного тира. Когда пользователь прочитал все тексты пачки, он сам
    запрашивает новую генерацию (автодогрузки нет). */
 const LW_READING_BATCH = 3;
-
-/* Languages a user can learn. Every content doc (group, word, collocation,
-   text, lesson) carries `lang`; docs without it predate languages and are English.
-   ru* are the Russian forms used in Gemini prompts; speech is the BCP-47 tag for
-   speech synthesis/recognition; wiki is the Wikipedia edition for photo lookup. */
-const LW_LANGUAGES = [
-  { code: 'en', name: 'English', native: 'English', flag: '🇬🇧', speech: 'en-US', wiki: 'en',
-    ru: 'английский', ruGen: 'английского', ruGenPl: 'английских', ruPrep: 'английском',
-    sample: 'Hello! This is how your English words will sound.',
-    ex: { word: 'journey', example: 'We went on a long journey.',
-      import: 'journey | /ˈdʒɜː.ni/ | путешествие | We went on a long journey. | Мы отправились в долгое путешествие.\nbook || книга' } },
-  { code: 'ro', name: 'Romanian', native: 'Română', flag: '🇷🇴', speech: 'ro-RO', wiki: 'ro',
-    ru: 'румынский', ruGen: 'румынского', ruGenPl: 'румынских', ruPrep: 'румынском',
-    sample: 'Bună ziua! Așa vor suna cuvintele tale în română.',
-    ex: { word: 'călătorie', example: 'Am făcut o călătorie lungă.',
-      import: 'călătorie | /kə.lə.toˈri.e/ | путешествие | Am făcut o călătorie lungă. | Мы совершили долгое путешествие.\ncarte || книга' } },
-];
-const LW_LANG_CODES = LW_LANGUAGES.map((l) => l.code);
-
-/* the language of a content doc (legacy docs have none: English) */
-const lwDocLang = (d) => (d && d.lang) || 'en';
-
-/* the languages a user learns, from their profile: `langs` (newer accounts) or
-   the single legacy `lang`; unsupported codes are dropped */
-function lwUserLangs(user) {
-  const list = user && Array.isArray(user.langs) ? user.langs : (user && user.lang ? [user.lang] : []);
-  return LW_LANG_CODES.filter((c) => list.includes(c));
-}
-
-/* The language currently studied. App sets it from the profile before rendering,
-   so AI prompts, speech and new docs (lwSetDoc) follow it without passing it around. */
-let lwLangCode = 'en';
-function lwSetCurrentLang(code) { lwLangCode = LW_LANG_CODES.includes(code) ? code : 'en'; }
-function lwCurrentLang() { return lwLangCode; }
-function lwLangInfo(code) { return LW_LANGUAGES.find((l) => l.code === (code || lwLangCode)) || LW_LANGUAGES[0]; }
-
-/* Profile fields that are per language (CEFR level and target, daily goal, earned
-   badges): English keeps the original field, others use <field>_<code>. */
-const lwLangField = (base, lang) => base + (!lang || lang === 'en' ? '' : '_' + lang);
-const lwCefrField = (lang, target) => lwLangField(target ? 'cefrTarget' : 'cefr', lang);
-
-const lwUid = () => Math.random().toString(36).slice(2, 9);
-
-/* Parts of speech a word can be tagged with (words[].pos). */
-const LW_POS = ['noun', 'verb', 'adjective', 'adverb', 'phrasal verb', 'phrase', 'idiom', 'other'];
-function lwNormPos(v) {
-  const p = String(v || '').trim().toLowerCase();
-  return LW_POS.includes(p) ? p : '';
-}
-
-function lwLoad(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw == null) return fallback;
-    return JSON.parse(raw);
-  } catch (e) {
-    return fallback;
-  }
-}
-
-function lwSave(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (e) {
-    /* ignore quota errors in prototype */
-  }
-}
-
-const LW_PHOTO_MAX = 640;
-
-/* Resize/compress an image (File or Blob) into a JPEG data URL, longest side <= max.
-   square: center-crop to a max×max square first (avatars). */
-function lwFileToPhoto(file, max = LW_PHOTO_MAX, square = false) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image'));
-      img.onload = () => {
-        let { width, height } = img;
-        const canvas = document.createElement('canvas');
-        if (square) {
-          const side = Math.min(width, height);
-          const out = Math.min(side, max);
-          canvas.width = out;
-          canvas.height = out;
-          canvas.getContext('2d').drawImage(img, (width - side) / 2, (height - side) / 2, side, side, 0, 0, out, out);
-          resolve(canvas.toDataURL('image/jpeg', 0.85));
-          return;
-        }
-        if (width > max || height > max) {
-          if (width >= height) {
-            height = Math.round((height * max) / width);
-            width = max;
-          } else {
-            width = Math.round((width * max) / height);
-            height = max;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-/* Try to auto-find a photo for a word via Openverse search (no API key, CORS-enabled, broad CC image index) */
-async function lwAutoFindPhotoOpenverse(term) {
-  const url = 'https://api.openverse.org/v1/images/?q=' + encodeURIComponent(term)
-    + '&page_size=1&mature=false';
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) return null;
-  const data = await res.json();
-  const result = data && data.results && data.results[0];
-  const src = result && (result.thumbnail || result.url);
-  if (!src) return null;
-  const imgRes = await fetch(src);
-  if (!imgRes.ok) return null;
-  const blob = await imgRes.blob();
-  return lwFileToPhoto(blob);
-}
-
-/* Fallback: Wikipedia's REST summary API (no API key, CORS-enabled) */
-async function lwAutoFindPhotoWikipedia(term) {
-  const res = await fetch('https://' + lwLangInfo().wiki + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(term), {
-    headers: { Accept: 'application/json' },
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  const src = data && data.thumbnail && data.thumbnail.source;
-  if (!src) return null;
-  const imgRes = await fetch(src);
-  if (!imgRes.ok) return null;
-  const blob = await imgRes.blob();
-  return lwFileToPhoto(blob);
-}
-
-async function lwAutoFindPhoto(word) {
-  const term = (word || '').trim();
-  if (!term) return null;
-  try {
-    const photo = await lwAutoFindPhotoOpenverse(term);
-    if (photo) return photo;
-  } catch (e) {
-    /* fall through to Wikipedia */
-  }
-  try {
-    return await lwAutoFindPhotoWikipedia(term);
-  } catch (e) {
-    return null;
-  }
-}
 
 /* ---------------- AI: заполнение карточки через Gemini ----------------
    Каждый пользователь вводит СВОЙ бесплатный ключ Gemini; он хранится только
@@ -241,13 +65,13 @@ async function lwAiFillWord(word) {
     example: String(parsed.example || '').trim(),
     exampleTr: String(parsed.exampleTr || '').trim(),
     pos,
-    forms: lwNormForms(parsed.forms, lwLangCode, pos),
+    forms: lwNormForms(parsed.forms, lwCurrentLang(), pos),
   };
 }
 
 /* the forms part of a fill prompt and schema, for languages that keep forms (forms.ts) */
-const lwFormsHint = () => (LW_FORMS_AI_HINT[lwLangCode] ? ' ' + LW_FORMS_AI_HINT[lwLangCode] : '');
-const lwFormsSchemaProp = () => (LW_FORMS_AI_HINT[lwLangCode] ? { forms: LW_FORMS_AI_SCHEMA } : {});
+const lwFormsHint = () => (LW_FORMS_AI_HINT[lwCurrentLang()] ? ' ' + LW_FORMS_AI_HINT[lwCurrentLang()] : '');
+const lwFormsSchemaProp = () => (LW_FORMS_AI_HINT[lwCurrentLang()] ? { forms: LW_FORMS_AI_SCHEMA } : {});
 
 /* Пакетное заполнение: на входе массив английских слов, на выходе массив
    объектов { word, ipa, tr, example, exampleTr } в том же порядке. Слово в
@@ -318,7 +142,7 @@ async function lwAiFillWords(words) {
       example: String((p && p.example) || '').trim(),
       exampleTr: String((p && p.exampleTr) || '').trim(),
       pos,
-      forms: lwNormForms(p && p.forms, lwLangCode, pos),
+      forms: lwNormForms(p && p.forms, lwCurrentLang(), pos),
     };
   }).filter((r) => r.word);
 }
@@ -339,10 +163,10 @@ async function lwAiFillForms(items) {
   const list = (items || []).map((it) => ({ word: String((it && it.word) || '').trim().slice(0, 100), pos: (it && it.pos) || '' }))
     .filter((it) => it.word).slice(0, 50);
   if (!list.length) { const e = new Error('No words to process.'); e.code = 'empty'; throw e; }
-  if (!LW_FORMS_AI_HINT[lwLangCode]) { const e = new Error('No forms for this language.'); e.code = 'empty'; throw e; }
+  if (!LW_FORMS_AI_HINT[lwCurrentLang()]) { const e = new Error('No forms for this language.'); e.code = 'empty'; throw e; }
   const parsed = await lwGeminiJson(
     'Ты — грамматист ' + lwLangInfo().ruGen + ' языка. Тебе дают слова с частью речи (слово | часть речи). '
-      + 'Для КАЖДОГО верни { word, forms }: word — слово как в запросе; ' + LW_FORMS_AI_HINT[lwLangCode]
+      + 'Для КАЖДОГО верни { word, forms }: word — слово как в запросе; ' + LW_FORMS_AI_HINT[lwCurrentLang()]
       + ' Сохрани порядок и количество.',
     list.map((it) => it.word + ' | ' + it.pos).join('\n'),
     { type: 'ARRAY', items: { type: 'OBJECT', properties: { word: { type: 'STRING' }, forms: LW_FORMS_AI_SCHEMA }, required: ['word', 'forms'] } },
@@ -350,7 +174,7 @@ async function lwAiFillForms(items) {
   if (!Array.isArray(parsed)) { const e = new Error('AI returned an invalid response.'); e.code = 'refusal'; throw e; }
   return list.map((it, i) => {
     const p = parsed.find((x) => x && String(x.word || '').trim().toLowerCase() === it.word.toLowerCase()) || parsed[i];
-    return { word: it.word, forms: lwNormForms(p && p.forms, lwLangCode, it.pos) };
+    return { word: it.word, forms: lwNormForms(p && p.forms, lwCurrentLang(), it.pos) };
   });
 }
 
@@ -600,30 +424,11 @@ async function lwAiRegenerateTask(lesson, type) {
   return t;
 }
 
-/* Word of the day: the same word all day, a different one tomorrow. Picks from
-   the most useful pool that has words — due/learning first, then new, then
-   mastered — using a hash of the date, so it needs no storage. */
-function lwWordOfTheDay(words, progress, date, now) {
-  if (!words.length) return null;
-  const status = (w) => lwWordStatus(progress[w.id], now);
-  const pools = [
-    words.filter((w) => ['review', 'learning'].includes(status(w))),
-    words.filter((w) => status(w) === 'new'),
-    words,
-  ];
-  const pool = pools.find((p) => p.length).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
-  let h = 0;
-  for (const ch of date) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return pool[h % pool.length];
-}
-
 /* ---------------- AI: генерация обучающего текста через Gemini ----------------
    На вход — список слов из категории, уровень CEFR (A2…C2), тема и желаемая
    длина. На выходе — короткий текст на английском, где эти слова использованы
    естественно, плюс его перевод на русский. Тот же клиентский путь и коды
    ошибок, что и у lwAiFillWord. */
-
-const LW_CEFR_LEVELS = ['A2', 'B1', 'B2', 'C1', 'C2'];
 
 /* Темы для генерируемого текста. id — стабильный ключ, prompt — как описать
    тему модели. Первая тема считается темой по умолчанию. */
@@ -797,133 +602,26 @@ async function lwAiGenerateBatch(words, levels, topicPrompts, length, count) {
   }));
 }
 
-/* ---------------- Speech voice (device-local) ----------------
-   Browsers default to a plain voice even when far better ones are installed.
-   Voices of the current language are ranked by quality; 'Auto' takes the top one. */
-const LW_VOICE_GOOD = /natural|neural|online|premium|enhanced|siri/i;
-const LW_VOICE_KNOWN = /^(google (us|uk) english|samantha|daniel|karen|moira|tessa|serena|alex|ava|allison|susan|tom|evan|nathan|zoe|aria|jenny|guy|libby|ryan|sonia)\b/i;
-const LW_VOICE_NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|junior|organ|pipe organ|ralph|superstar|trinoids|whisper|wobble|zarvox|fred|kathy|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley/i;
-const LW_ACCENTS = { US: 'US', GB: 'UK', AU: 'Australia', IE: 'Ireland', IN: 'India', ZA: 'South Africa', NZ: 'New Zealand', CA: 'Canada', SG: 'Singapore', RO: 'Romania', MD: 'Moldova' };
-
-function lwVoiceScore(v) {
-  let s = 0;
-  if (LW_VOICE_GOOD.test(v.name)) s += 50;
-  if (LW_VOICE_KNOWN.test(v.name)) s += 30;
-  if (LW_VOICE_NOVELTY.test(v.name)) s -= 100;
-  const region = (v.lang || '').split(/[-_]/)[1] || '';
-  if (region.toUpperCase() === 'US') s += 8;
-  else if (region.toUpperCase() === 'GB') s += 6;
-  if (v.localService === false) s += 3; // network voices (Chrome's Google voices) usually sound better
-  return s;
-}
-const lwVoiceAccent = (v) => LW_ACCENTS[((v.lang || '').split(/[-_]/)[1] || '').toUpperCase()] || '';
-
-/* voices of this device for the current language, best first ([] until the browser loads them) */
-function lwLangVoices() {
-  if (!('speechSynthesis' in window)) return [];
-  const re = new RegExp('^' + lwLangCode + '([-_]|$)', 'i');
-  return window.speechSynthesis.getVoices()
-    .filter((v) => re.test(v.lang || ''))
-    .sort((a, b) => lwVoiceScore(b) - lwVoiceScore(a) || a.name.localeCompare(b.name));
-}
-/* The chosen voice is per language (English keeps the original voiceURI field),
-   the speed is shared. */
-function lwVoiceSettings() {
-  const s = lwLoad(LW_KEYS.voice, null) || {};
-  const key = lwLangCode === 'en' ? 'voiceURI' : 'voiceURI_' + lwLangCode;
-  return { voiceURI: s[key] || '', rate: s.rate === 0.8 ? 0.8 : 1 };
-}
-function lwSaveVoiceSettings(fields) {
-  const s = lwLoad(LW_KEYS.voice, null) || {};
-  const out = { ...s };
-  if ('rate' in fields) out.rate = fields.rate;
-  if ('voiceURI' in fields) out[lwLangCode === 'en' ? 'voiceURI' : 'voiceURI_' + lwLangCode] = fields.voiceURI;
-  lwSave(LW_KEYS.voice, out);
-}
-/* the chosen voice, or the best one when it's 'auto' or no longer installed */
-function lwPickVoice() {
-  const voices = lwLangVoices();
-  const { voiceURI } = lwVoiceSettings();
-  return (voiceURI && voices.find((v) => v.voiceURI === voiceURI)) || voices[0] || null;
-}
-/* voices load asynchronously in Chrome; returns an unsubscribe function */
-function lwOnVoicesChanged(cb) {
-  if (!('speechSynthesis' in window)) return () => {};
-  window.speechSynthesis.addEventListener('voiceschanged', cb);
-  return () => window.speechSynthesis.removeEventListener('voiceschanged', cb);
-}
-/* an utterance in the chosen voice and speed; rateMul slows it further (reader: 0.9) */
-function lwUtterance(text, rateMul = 1) {
-  const u = new SpeechSynthesisUtterance(text);
-  const v = lwPickVoice();
-  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = lwLangInfo().speech;
-  /* the device has voices, but none for this language: the browser will read it
-     with its default (usually English) voice — App tells the user why */
-  if (!v && window.speechSynthesis.getVoices().length) {
-    window.dispatchEvent(new CustomEvent('lw-missing-voice', { detail: lwLangCode }));
-  }
-  u.rate = lwVoiceSettings().rate * rateMul;
-  return u;
-}
-if ('speechSynthesis' in window) window.speechSynthesis.getVoices(); // starts loading the list early
-
-export {
-  lwLangVoices, lwRoIpa, lwVoiceAccent, lwVoiceScore, lwVoiceSettings,
-  lwSaveVoiceSettings, lwPickVoice, lwOnVoicesChanged, lwUtterance, LW_KEYS,
-  LW_READING_BATCH, LW_LANGUAGES, LW_LANG_CODES, lwDocLang, lwUserLangs,
-  lwSetCurrentLang, lwCurrentLang, lwLangInfo, lwCefrField, lwLangField, LW_CEFR_LEVELS,
-  LW_TEXT_TOPICS, LW_TEXT_LENGTHS, lwUid, LW_POS, lwNormPos, lwAiTagPos, lwAiFillForms, lwAiLookupWord,
-  lwAiTranslateSentences, lwAiSuggestCollocations, lwAiGenerateLesson,
-  lwAiRegenerateTask, lwNormTask, lwWordOfTheDay, lwLoad, lwSave, lwFileToPhoto,
-  lwAutoFindPhoto, lwGetGeminiKey, lwSetGeminiKey, lwHasGeminiKey, lwAiFillWord,
-  lwAiFillWords, lwAiGenerateText, lwAiGenerateBatch, lwShuffle,
-};
+export { LW_READING_BATCH, lwGetGeminiKey, lwSetGeminiKey, lwHasGeminiKey, lwAiFillWord, lwAiFillWords, lwAiFillForms, lwAiTagPos, lwAiLookupWord, lwAiTranslateSentences, lwAiSuggestCollocations, lwNormTask, lwAiGenerateLesson, lwAiRegenerateTask, LW_TEXT_TOPICS, LW_TEXT_LENGTHS, lwAiGenerateText, lwShuffle, lwAiGenerateBatch };
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX. */
 Object.assign(window, {
-  lwLangVoices,
-  lwVoiceAccent,
-  lwVoiceScore,
-  lwVoiceSettings,
-  lwSaveVoiceSettings,
-  lwPickVoice,
-  lwOnVoicesChanged,
-  lwUtterance,
-  LW_KEYS,
   LW_READING_BATCH,
-  LW_LANGUAGES,
-  LW_LANG_CODES,
-  lwDocLang,
-  lwUserLangs,
-  lwSetCurrentLang,
-  lwCurrentLang,
-  lwLangInfo,
-  lwCefrField,
-  lwLangField,
-  LW_CEFR_LEVELS,
-  LW_TEXT_TOPICS,
-  LW_TEXT_LENGTHS,
-  lwUid,
-  LW_POS,
-  lwNormPos,
-  lwAiTagPos,
-  lwAiLookupWord,
-  lwAiTranslateSentences,
-  lwAiSuggestCollocations,
-  lwAiGenerateLesson,
-  lwAiRegenerateTask,
-  lwNormTask,
-  lwWordOfTheDay,
-  lwLoad,
-  lwSave,
-  lwFileToPhoto,
-  lwAutoFindPhoto,
   lwGetGeminiKey,
   lwSetGeminiKey,
   lwHasGeminiKey,
   lwAiFillWord,
   lwAiFillWords,
+  lwAiTagPos,
+  lwAiLookupWord,
+  lwAiTranslateSentences,
+  lwAiSuggestCollocations,
+  lwNormTask,
+  lwAiGenerateLesson,
+  lwAiRegenerateTask,
+  LW_TEXT_TOPICS,
+  LW_TEXT_LENGTHS,
   lwAiGenerateText,
-  lwAiGenerateBatch,
   lwShuffle,
+  lwAiGenerateBatch,
 });

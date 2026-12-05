@@ -1,7 +1,7 @@
 /* chapter-practice.jsx — Reading: chapter practice (questions, gaps, word bank, dialogue). */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { lwUtterance } from '../data.js';
+import { lwUtterance } from '../speech.js';
 import { lwCheckFill } from '../progress.ts';
 import { lwMatchSpoken, lwSpeechTokens, lwSplitQuote, readingTokensMatch } from '../reading.ts';
 import { Ic } from '../components/icons.jsx';

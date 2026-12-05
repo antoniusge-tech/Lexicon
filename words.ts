@@ -1,10 +1,11 @@
 /* words.ts — pure helpers for word cards (no React, no Firestore): word forms
    for the Fill blank, leaf groups, Import lines and the duplicate key. */
 
-import { lwCurrentLang, lwNormPos } from './data.js';
+import { lwCurrentLang, lwNormPos } from './lang.js';
+import { lwWordStatus } from './progress.ts';
 import { LW_LETTERS, lwNormLetters, readingTokensMatch } from './reading.ts';
 import { lwParseFormsText } from './forms.ts';
-import type { PartOfSpeech, WordForms } from './types.ts';
+import type { Ms, PartOfSpeech, Progress, WordForms } from './types.ts';
 
 /** a word parsed from one Import line (pos and forms only from 5+ columns) */
 export interface ImportRow {
@@ -100,7 +101,25 @@ function lwWordKey(word: unknown): string {
     .replace(/^[\s.,!?;:"«»“”()-]+|[\s.,!?;:"«»“”()-]+$/g, '');
 }
 
-export { lwWordForms, lwBlankSentence, lwLeafGroups, lwParseImportLine, lwWordKey };
+/* Word of the day: the same word all day, a different one tomorrow. Picks from
+   the most useful pool that has words — due/learning first, then new, then
+   mastered — using a hash of the date, so it needs no storage. */
+function lwWordOfTheDay<W extends { id: string }>(words: W[], progress: Record<string, Partial<Progress> | undefined>,
+  date: string, now: Ms): W | null {
+  if (!words.length) return null;
+  const status = (w: W) => lwWordStatus(progress[w.id], now);
+  const pools = [
+    words.filter((w) => ['review', 'learning'].includes(status(w))),
+    words.filter((w) => status(w) === 'new'),
+    words,
+  ];
+  const pool = pools.find((p) => p.length)!.slice().sort((a, b) => (a.id < b.id ? -1 : 1));
+  let h = 0;
+  for (const ch of date) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return pool[h % pool.length];
+}
+
+export { lwWordForms, lwBlankSentence, lwLeafGroups, lwParseImportLine, lwWordKey, lwWordOfTheDay };
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX. */
 Object.assign(window, {
@@ -108,4 +127,5 @@ Object.assign(window, {
   lwParseImportLine,
   lwWordKey,
   lwBlankSentence,
+  lwWordOfTheDay,
 });

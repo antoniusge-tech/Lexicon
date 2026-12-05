@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { lwSetCurrentLang } from '../data.js';
-import { lwBlankSentence, lwLeafGroups, lwParseImportLine, lwWordForms, lwWordKey } from '../words.ts';
+import { lwSetCurrentLang } from '../lang.js';
+import {
+  lwBlankSentence, lwLeafGroups, lwParseImportLine, lwWordForms, lwWordKey, lwWordOfTheDay,
+} from '../words.ts';
 
 afterEach(() => lwSetCurrentLang('en'));
 
@@ -106,5 +108,34 @@ describe('Fill blank', () => {
     lwSetCurrentLang('ro');
     expect(lwBlankSentence('Am văzut casele noastre.', 'casă'))
       .toEqual({ before: 'Am văzut ', matched: 'casele', after: ' noastre.' });
+  });
+});
+
+describe('word of the day', () => {
+  const now = Date.UTC(2026, 11, 5, 12);
+  const day = 86400000;
+  const words = [{ id: 'c' }, { id: 'a' }, { id: 'b' }, { id: 'd' }];
+  const progress = {
+    a: { stability: 5, difficulty: 5, due: now - day, lastReview: now - 6 * day, reps: 2 }, // due
+    b: { stability: 40, difficulty: 3, due: now + 30 * day, lastReview: now - 10 * day, reps: 6 }, // mastered
+  };
+
+  it('is the same all day and needs no storage', () => {
+    expect(lwWordOfTheDay(words, progress, '2026-12-05', now)).toBe(lwWordOfTheDay(words, progress, '2026-12-05', now + 3600000));
+  });
+
+  it('prefers due or learning words', () => {
+    for (const date of ['2026-12-05', '2026-12-06', '2026-12-07']) {
+      expect(lwWordOfTheDay(words, progress, date, now)!.id).toBe('a');
+    }
+  });
+
+  it('then new words, then any word', () => {
+    expect(['a', 'c', 'd']).toContain(lwWordOfTheDay(words, { b: progress.b }, '2026-12-05', now)!.id);
+    expect(lwWordOfTheDay([{ id: 'b' }], progress, '2026-12-05', now)!.id).toBe('b');
+  });
+
+  it('is null without words', () => {
+    expect(lwWordOfTheDay([], progress, '2026-12-05', now)).toBeNull();
   });
 });

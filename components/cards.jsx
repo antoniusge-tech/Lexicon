@@ -2,7 +2,7 @@
    placeholder, forms, speak button, example bulb) */
 
 import React from 'react';
-import { lwCurrentLang } from '../data.js';
+import { lwCurrentLang } from '../lang.js';
 import { lwNormLetters } from '../reading.ts';
 import { lwFormsLabel } from '../forms.ts';
 import { Ic } from './icons.jsx';

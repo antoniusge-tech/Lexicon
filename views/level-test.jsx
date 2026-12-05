@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { lwWatchLevelQuestions } from '../firebase.js';
-import { lwCefrField, lwLangField, lwLangInfo } from '../data.js';
+import { lwCefrField, lwLangField, lwLangInfo } from '../lang.js';
 import {
   LW_CEFR_NAMES, LW_LEVEL_TEST_LEN, LW_LEVEL_TEST_MIN_BANK, lwLevelIndex,
   lwLevelTestPick, lwLevelTestResult,

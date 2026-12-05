@@ -1,7 +1,7 @@
 /* video.jsx — Learn → Video: clip sessions and the clip modal. */
 
 import { useState, useEffect, useRef } from 'react';
-import { LW_KEYS, lwLoad, lwSave } from '../data.js';
+import { LW_KEYS, lwLoad, lwSave } from '../storage.js';
 import { LW_XP_CORRECT, LW_XP_WRONG, lwClipPick } from '../progress.ts';
 import { lwFindCardForClip, lwSplitQuote, readingTokensMatch } from '../reading.ts';
 import { SpeakButton } from '../components/cards.jsx';

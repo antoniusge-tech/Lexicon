@@ -2,10 +2,10 @@
    (GeminiKeyModal) */
 
 import React from 'react';
-import {
-  LW_POS, lwAiFillWord, lwAutoFindPhoto, lwCurrentLang, lwFileToPhoto, lwGetGeminiKey,
-  lwHasGeminiKey, lwLangInfo, lwSetGeminiKey, lwUid,
-} from '../data.js';
+import { lwUid } from '../storage.js';
+import { LW_POS, lwCurrentLang, lwLangInfo } from '../lang.js';
+import { lwAiFillWord, lwGetGeminiKey, lwHasGeminiKey, lwSetGeminiKey } from '../ai.js';
+import { lwAutoFindPhoto, lwFileToPhoto } from '../photo.js';
 import { LW_GENDER_LABEL, lwFormSlots, lwNormForms } from '../forms.ts';
 import { lwLeafGroups } from '../words.ts';
 import { Ic } from './icons.jsx';

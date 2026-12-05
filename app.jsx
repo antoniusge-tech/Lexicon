@@ -11,11 +11,11 @@ import {
   lwWatchLessons, lwWatchUserAndSharedCollection, lwWatchUserCollection, lwWatchUserDoc, lwWatchWords, lwWatchProgress,
   lwWatchActivity, lwWatchWordRequests,
 } from './firebase.js';
+import { LW_KEYS, lwLoad, lwSave, lwUid } from './storage.js';
 import {
-  LW_KEYS, LW_READING_BATCH, lwAiFillWords, lwAiGenerateBatch, lwCefrField,
-  lwCurrentLang, lwDocLang, lwLangField, lwLangInfo, lwLoad, lwSave, lwSetCurrentLang,
-  lwUid, lwUserLangs,
-} from './data.js';
+  lwCefrField, lwCurrentLang, lwDocLang, lwLangField, lwLangInfo, lwSetCurrentLang, lwUserLangs,
+} from './lang.js';
+import { LW_READING_BATCH, lwAiFillWords, lwAiGenerateBatch } from './ai.js';
 import {
   LW_DEFAULT_DAILY_GOAL, LW_HARD_GROUP, LW_LESSON_TASKS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
   LW_XP_LESSON_BONUS, LW_XP_WRONG, lwBadgeMetrics, lwBadgeStates, lwGroupPaused,

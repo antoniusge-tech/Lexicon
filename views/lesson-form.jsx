@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { LW_LESSON_TASKS } from '../progress.ts';
-import { lwAiGenerateLesson, lwAiRegenerateTask, lwHasGeminiKey, lwNormTask } from '../data.js';
+import { lwAiGenerateLesson, lwAiRegenerateTask, lwHasGeminiKey, lwNormTask } from '../ai.js';
 import { LW_COLLOC_AI_MSG } from '../components/colloc-form.jsx';
 import { Ic } from '../components/icons.jsx';
 import { LessonBody, LW_FORMULA_KINDS } from '../components/lesson-body.jsx';

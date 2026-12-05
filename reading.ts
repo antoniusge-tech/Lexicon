@@ -1,7 +1,7 @@
 /* reading.ts — pure text helpers for the reader (no React, no Firestore):
    Gutenberg cleanup, chapter/page splitting, sentences, tokens, word matching. */
 
-import { lwCurrentLang } from './data.js';
+import { lwCurrentLang } from './lang.js';
 import type { Word } from './types.ts';
 
 /** a chapter split from raw text: its heading ('' if none) and paragraphs */

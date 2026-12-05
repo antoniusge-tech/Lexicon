@@ -1,7 +1,7 @@
 /* gemini.ts — one structured-output call to Gemini (pure: no React, no
-   Firestore, no localStorage; data.js passes the user's key and builds prompts).
+   Firestore, no localStorage; ai.js passes the user's key and builds prompts).
 
-   Every AI helper in data.js goes through lwGeminiCall: the key travels in the
+   Every AI helper in ai.js goes through lwGeminiCall: the key travels in the
    x-goog-api-key header (not in the URL, where it would end up in logs and
    history), a call that hangs is aborted after a timeout, and an overloaded
    model (500/503) or a short rate limit (429 with a retry delay of a few

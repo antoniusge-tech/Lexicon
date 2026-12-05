@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { lwSetCurrentLang } from '../data.js';
+import { lwSetCurrentLang } from '../lang.js';
 import {
   lwCleanGutenberg, lwCollocPartner, lwFindCardForClip, lwFindPhraseCards, lwMatchOwnWord, lwMatchSpoken,
   lwNormLetters, lwPaginate, lwParagraphs, lwSplitChapters, lwSplitQuote, lwSplitSentences,

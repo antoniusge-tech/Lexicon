@@ -1,7 +1,8 @@
 /* shell.jsx — app shell: app bar, nav drawer, tab bar, toasts, group picker, language picker, group form. */
 
 import { useState, useEffect, useCallback } from 'react';
-import { LW_LANGUAGES, lwLangInfo, lwUid } from '../data.js';
+import { lwUid } from '../storage.js';
+import { LW_LANGUAGES, lwLangInfo } from '../lang.js';
 import { Ic } from '../components/icons.jsx';
 import { GroupChip } from '../components/ui.jsx';
 import { lwLeafGroups } from '../words.ts';
