@@ -367,8 +367,8 @@ function App() {
     return () => { unsubGroups(); unsubWords(); };
   }, [adminImport]);
 
-  /* word requests (Import → Send to admin): an admin watches every pending one,
-     for the badge in the drawer and the Requests tab in Import */
+  /* word requests (Import → Send to admin): an admin watches all of them, for
+     the Requests tab in Import; the drawer badge counts the pending ones */
   const [wordRequests, setWordRequests] = useState([]);
   useEffect(() => {
     if (!authUser || !userDoc || userDoc.role !== 'admin') { setWordRequests([]); return; }
@@ -856,7 +856,7 @@ function App() {
       <NavDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}
         tab={tab} learnMode={learnMode} goTo={goTo} stats={stats}
         user={userDoc} isAdmin={isAdmin} wordCount={scopedWords.length} lang={lang} langs={langs} setLang={setLang}
-        requestCount={wordRequests.length}
+        requestCount={wordRequests.filter((r) => r.status === 'pending').length}
         theme={theme} onToggleTheme={toggleTheme}
         onGeminiKey={() => { setDrawerOpen(false); setGeminiKeyOpen(true); }} />
       <div className="app-main">

@@ -24,6 +24,7 @@ function ImportView({ groups, words, uid, importState, setImportState, startAiFi
     : importState.mode === 'requests' && isAdmin ? 'requests' : 'import';
   const setMode = (m) => setImportState((s) => ({ ...s, mode: m }));
   const request = requestId ? (requests || []).find((r) => r.id === requestId) || null : null;
+  const pendingCount = (requests || []).filter((r) => r.status === 'pending').length;
   /* an admin also gets other users' private groups: those go last, by owner */
   const foreign = (g) => uid && g.userId !== uid && !g.shared;
   const leafGroups = React.useMemo(() => {
@@ -138,7 +139,7 @@ function ImportView({ groups, words, uid, importState, setImportState, startAiFi
       <button type="button" className={'seg-btn' + (mode === 'import' ? ' on' : '')} onClick={() => setMode('import')}>Import</button>
       {isAdmin ? (
         <button type="button" className={'seg-btn' + (mode === 'requests' ? ' on' : '')} onClick={() => setMode('requests')}>
-          Requests{requests && requests.length ? ` (${requests.length})` : ''}
+          Requests{pendingCount ? ` (${pendingCount})` : ''}
         </button>
       ) : (
         <button type="button" className={'seg-btn' + (mode === 'send' ? ' on' : '')} onClick={() => setMode('send')}>Send to admin</button>
@@ -415,8 +416,10 @@ function SendToAdmin({ groups, uid, username, importState, setImportState, pushT
   );
 }
 
-/* Admin: every pending request. "Open in Import" loads the list into the Import
-   form with the user's group chosen (admins see every group while Import is open). */
+/* Admin: every request, pending ones first. "Open in Import" loads the list into
+   the Import form with the user's group chosen (admins see every group while
+   Import is open). Processed requests (done or declined) stay below until the
+   admin deletes them. */
 function WordRequests({ requests, groups, leafGroups, lang, activeId, onOpen }) {
   const [busy, setBusy] = React.useState(null);
   const finish = async (r, status) => {
@@ -436,10 +439,24 @@ function WordRequests({ requests, groups, leafGroups, lang, activeId, onOpen }) 
     }
   };
 
+  const remove = async (ids) => {
+    setBusy(ids.length === 1 ? ids[0] : 'all');
+    try {
+      await Promise.all(ids.map((id) => lwDeleteWordRequest(id)));
+    } catch (e) {
+      alert('Could not delete: ' + (e && e.message || e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const processed = requests.filter((r) => r.status !== 'pending');
+  const pending = requests.filter((r) => r.status === 'pending');
+
   if (!requests.length) return <p className="field-hint">No requests right now.</p>;
   return (
     <div className="req-list">
-      {requests.map((r) => {
+      {!pending.length && <p className="field-hint">No new requests.</p>}
+      {pending.map((r) => {
         const otherLang = (r.lang || 'en') !== lang;
         const group = leafGroups.find((g) => g.id === r.groupId);
         const preview = r.text.split('\n').slice(0, 6).join(', ');
@@ -466,6 +483,34 @@ function WordRequests({ requests, groups, leafGroups, lang, activeId, onOpen }) 
           </div>
         );
       })}
+      {processed.length > 0 && (
+        <div className="req-section">
+          <span className="field-label">Processed ({processed.length})</span>
+          <button type="button" className="btn btn-ghost sm" disabled={busy === 'all'}
+            onClick={() => { if (window.confirm(`Delete all ${processed.length} processed requests? The words already added stay.`)) remove(processed.map((r) => r.id)); }}>
+            <Ic.Trash width="15" height="15" /> Delete all
+          </button>
+        </div>
+      )}
+      {processed.map((r) => (
+        <div key={r.id} className="req-item req-processed">
+          <div className="req-main">
+            <div className="req-title">
+              <b>{r.username || 'user'}</b> → {r.groupName || 'group'} · {r.count || 0} words
+              {(r.lang || 'en') !== lang && <small className="gp-owner"> ({lwLangInfo(r.lang).name})</small>}
+            </div>
+            <div className="req-sub">
+              {lwRequestDate(r.createdAt)}{' · '}
+              {r.status === 'done' ? <span className="req-done">Added{r.added != null ? ` ${r.added}` : ''}</span>
+                : <span className="req-rejected">Declined{r.reply ? `: ${r.reply}` : ''}</span>}
+            </div>
+          </div>
+          <div className="req-actions">
+            <button type="button" className="btn btn-ghost sm" disabled={busy === r.id || busy === 'all'}
+              onClick={() => remove([r.id])}><Ic.Trash width="15" height="15" /> Delete</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

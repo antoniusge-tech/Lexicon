@@ -94,3 +94,5 @@ html[data-theme="dark"] .fab { color: var(--on-primary); }
   .req-item { flex-direction: column; }
   .req-actions { flex-direction: row; flex-wrap: wrap; }
 }
+.req-section { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.req-processed { background: var(--surface-low); box-shadow: none; }

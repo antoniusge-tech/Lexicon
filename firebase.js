@@ -888,14 +888,16 @@ function lwSendWordRequest(fields) {
   });
 }
 
-/* a user's own requests (every status), or for an admin every pending one (all languages) */
+/* a user's own requests, or for an admin every request (all languages; the
+   admin deletes processed ones). Every status; pending first, then newest first. */
 function lwWatchWordRequests({ uid, isAdmin }, onChange) {
   const q = isAdmin
-    ? query(col(LW_COLLECTIONS.wordRequests), where('status', '==', 'pending'))
+    ? col(LW_COLLECTIONS.wordRequests)
     : query(col(LW_COLLECTIONS.wordRequests), where('userId', '==', uid));
   const ms = (t) => (t && t.toMillis ? t.toMillis() : Date.now());
-  return lwListen(q, isAdmin ? 'word_requests (pending)' : 'word_requests (own)', (snap) => {
-    onChange(lwSnapItems(snap).sort((a, b) => ms(b.createdAt) - ms(a.createdAt)));
+  const pendingFirst = (a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1);
+  return lwListen(q, isAdmin ? 'word_requests (all)' : 'word_requests (own)', (snap) => {
+    onChange(lwSnapItems(snap).sort((a, b) => pendingFirst(a, b) || ms(b.createdAt) - ms(a.createdAt)));
   }, (e) => { console.warn('word_requests: query failed (rules not deployed?)', e.code || e); onChange([]); });
 }
 
