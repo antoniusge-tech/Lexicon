@@ -555,6 +555,12 @@ function App() {
     return m;
   }, [scopedGroups, scopedWords]);
 
+  /* Difficult words (users.hardWords, per language): word ids played by the
+     virtual group LW_HARD_GROUP, added from the note on a card forgotten often */
+  const hardField = lwLangField('hardWords', lang);
+  const hardList = userDoc && userDoc[hardField];
+  const hardIds = useMemo(() => new Set(Array.isArray(hardList) ? hardList : []), [hardList]);
+  const hardCount = useMemo(() => scopedWords.filter((w) => hardIds.has(w.id)).length, [scopedWords, hardIds]);
   /* Learn → Review: 'focus' plays the groups selected in Learn (plus a small
      background share), 'all' every due word; paused groups never come up */
   const [reviewScope, setReviewScope] = useState(() => lwLoad(LW_KEYS.reviewScope, 'focus'));
@@ -565,12 +571,6 @@ function App() {
   }), [scopedWords, progress, now, selected, hardIds, reviewScope, isPaused, srs]);
   /* Grammar → Review: completed lessons whose rule is due again (lwLessonReviewQueue) */
   const grammarPlan = useMemo(() => lwLessonReviewQueue(scopedLessons, lessonProgress, now), [scopedLessons, lessonProgress, now]);
-  /* Difficult words (users.hardWords, per language): word ids played by the
-     virtual group LW_HARD_GROUP, added from the note on a card forgotten often */
-  const hardField = lwLangField('hardWords', lang);
-  const hardList = userDoc && userDoc[hardField];
-  const hardIds = useMemo(() => new Set(Array.isArray(hardList) ? hardList : []), [hardList]);
-  const hardCount = useMemo(() => scopedWords.filter((w) => hardIds.has(w.id)).length, [scopedWords, hardIds]);
   const toggleHard = useCallback((wordId, on) => {
     const next = new Set(hardIds);
     if (on) next.add(wordId); else next.delete(wordId);
