@@ -123,4 +123,11 @@ describe('count check and merge', () => {
     expect(lwMergeWords(own, shared, 'u', true).map((x) => x.id)).toEqual(['o', 's', 'mine']);
     expect(lwMergeWords(own, shared, 'u', false).map((x) => x.id)).toEqual(['o', 's']);
   });
+
+  it('words given to the user (sharedWith) are added once', () => {
+    const own = [w('o', 'g1', { userId: 'u', shared: false })];
+    const shared = [w('s', 'g1')];
+    const member = [w('s', 'g1'), w('m', 'g2', { shared: false, sharedWith: ['u'] })];
+    expect(lwMergeWords(own, shared, 'u', false, member).map((x) => x.id)).toEqual(['o', 's', 'm']);
+  });
 });

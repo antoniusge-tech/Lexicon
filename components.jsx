@@ -5,15 +5,17 @@ import { createPortal } from 'react-dom';
 import {
   LW_POS, lwAiFillWord, lwAiSuggestCollocations,
   lwAutoFindPhoto, lwCurrentLang, lwFileToPhoto, lwGetGeminiKey, lwHasGeminiKey,
-  lwLangInfo, lwLangVoices, lwNormPos, lwOnVoicesChanged,
+  lwLangInfo, lwLangVoices, lwOnVoicesChanged,
   lwSaveVoiceSettings, lwSetGeminiKey, lwUid, lwUtterance, lwVoiceAccent, lwVoiceScore,
   lwVoiceSettings,
 } from './data.js';
 import {
-  LW_LETTERS, lwCollocKey, lwCollocPartner, lwFindPhraseCards, lwNormLetters,
-  readingTokensMatch,
+  lwCollocKey, lwCollocPartner, lwFindPhraseCards, lwMatchSpoken, lwNormLetters,
+  lwSpeechTokens,
 } from './reading.ts';
-import { LW_GENDER_LABEL, lwFormSlots, lwFormsLabel, lwNormForms, lwParseFormsText } from './forms.ts';
+import { LW_GENDER_LABEL, lwFormSlots, lwFormsLabel, lwNormForms } from './forms.ts';
+import { lwBlankSentence, lwLeafGroups, lwParseImportLine, lwWordKey } from './words.ts';
+import { lwFormatTime, lwParseTime, lwParseYouTube } from './youtube.ts';
 
 /* ---------------- Icons ---------------- */
 const Ic = {
@@ -233,47 +235,6 @@ const Ic = {
   ),
 
 };
-
-/* ---------------- Fill-the-blank helpers ----------------
-   Given a word and its example sentence, replace the (first) occurrence of the
-   word — in any of its inflected forms — with a blank. Reuses the same set of
-   word forms that Reading highlights with. Returns the sentence split around the
-   blank ({ before, after, matched }) or null if no form was found. */
-function lwWordForms(word) {
-  const w = lwNormLetters(String(word || '').toLowerCase().trim());
-  if (!w) return [];
-  const forms = new Set([w]);
-  forms.add(w + 's');
-  forms.add(w + 'es');
-  forms.add(w + 'ed');
-  forms.add(w + 'ing');
-  if (w.endsWith('e')) { forms.add(w.slice(0, -1) + 'ing'); forms.add(w + 'd'); }
-  if (w.endsWith('y')) { forms.add(w.slice(0, -1) + 'ies'); forms.add(w.slice(0, -1) + 'ied'); }
-  return [...forms];
-}
-
-/* Split `sentence` at the first token that matches a form of `word`. Returns
-   { before, matched, after } or null when no whole-word match is found. */
-function lwBlankSentence(sentence, word) {
-  const text = String(sentence || '');
-  if (!text.trim()) return null;
-  const forms = new Set(lwWordForms(word));
-  if (!forms.size) return null;
-  /* split keeping delimiters (non-letters) so we can re-join verbatim */
-  const parts = text.split(new RegExp('([' + LW_LETTERS + '’\']+)'));
-  /* Romanian words change their ending a lot (casa, casei, casele): match by stem */
-  const ro = lwCurrentLang() === 'ro' && !/\s/.test(String(word).trim());
-  let idx = -1;
-  for (let i = 1; i < parts.length; i += 2) {
-    if (forms.has(lwNormLetters(parts[i].toLowerCase())) || (ro && readingTokensMatch(parts[i], word))) { idx = i; break; }
-  }
-  if (idx === -1) return null;
-  return {
-    before: parts.slice(0, idx).join(''),
-    matched: parts[idx],
-    after: parts.slice(idx + 1).join(''),
-  };
-}
 
 /* ---------------- Speech synthesis helper ---------------- */
 function lwSpeak(text) {
@@ -852,11 +813,6 @@ function Modal({ title, onClose, children, footer, sheet }) {
   );
 }
 
-/* groups that may hold words: groups with no subgroups */
-function lwLeafGroups(groups) {
-  return groups.filter((g) => !groups.some((other) => other.parentId === g.id));
-}
-
 /* ---------------- Word form (create/edit) ---------------- */
 /* Ввод / смена / удаление личного ключа Gemini. onSaved() вызывается после
    успешного сохранения — используется, чтобы сразу запустить отложенное действие. */
@@ -1133,37 +1089,6 @@ function WordForm({ initial, groups, defaultGroupId, onSave, onCancel }) {
   );
 }
 
-/* ---------------- Import form (bulk text) ---------------- */
-function lwParseImportLine(line) {
-  const parts = line.split('|').map((p) => p.trim());
-  if (parts.length >= 5) {
-    const pos = lwNormPos(parts[5]);
-    return {
-      word: parts[0], ipa: parts[1], tr: parts[2], example: parts[3], exampleTr: parts[4], pos,
-      forms: lwParseFormsText(parts[6], lwCurrentLang(), pos), // 7th column, comma-separated (forms.ts)
-    };
-  }
-  if (parts.length === 4) {
-    return { word: parts[0], ipa: parts[1], tr: parts[2], example: parts[3], exampleTr: '' };
-  }
-  if (parts.length === 3) {
-    return { word: parts[0], ipa: parts[1], tr: parts[2], example: '', exampleTr: '' };
-  }
-  if (parts.length === 2) {
-    return { word: parts[0], ipa: '', tr: parts[1], example: '', exampleTr: '' };
-  }
-  return null;
-}
-
-/* Key for spotting the same word/phrase twice: case, spacing, apostrophes,
-   ş/ţ vs ș/ț and punctuation at the edges don't count. */
-function lwWordKey(word) {
-  return lwNormLetters(String(word || '').toLowerCase())
-    .replace(/[’`]/g, "'")
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s.,!?;:"«»“”()-]+|[\s.,!?;:"«»“”()-]+$/g, '');
-}
-
 /* ---------------- Week chart (answers per day, last 7 days) ----------------
    One series, so no legend: the card title names it. Bars <= 24px with a 4px
    rounded top, a solid hairline for the daily goal, only today's value is
@@ -1207,30 +1132,6 @@ function WeekChart({ days, goal }) {
    SpeechRecognition is missing (Firefox). Chrome sends the audio to Google. */
 const lwRecognitionClass = () => window.SpeechRecognition || window.webkitSpeechRecognition || null;
 const lwCanRecognize = () => !!lwRecognitionClass();
-const lwSpeechTokens = (t) => (lwNormLetters(String(t).toLowerCase()).replace(/[’]/g, "'").match(new RegExp('[' + LW_LETTERS + "0-9']+", 'g')) || []);
-
-/* which target tokens appear, in order, in what was heard */
-function lwMatchSpoken(target, heard) {
-  const a = lwSpeechTokens(target);
-  let b = lwSpeechTokens(heard);
-  /* recognisers sometimes split one word ("under stand"): glue it back for single words */
-  if (a.length === 1 && b.length > 1 && b.join('') === a[0]) b = [a[0]];
-  const eq = (x, y) => x === y || (readingTokensMatch && readingTokensMatch(x, y));
-  const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      dp[i][j] = eq(a[i], b[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const ok = new Array(a.length).fill(false);
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (eq(a[i], b[j])) { ok[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
-  }
-  return { tokens: a, ok, score: a.length ? Math.round((ok.filter(Boolean).length / a.length) * 100) : 0 };
-}
-
 const lwSpeechError = (code) => (code === 'not-allowed' || code === 'service-not-allowed' ? 'Allow microphone access to check your pronunciation.'
   : code === 'no-speech' ? "Didn't hear anything — try again a bit louder."
   : code === 'network' ? 'Speech recognition needs an internet connection.'
@@ -1661,41 +1562,6 @@ function LessonBody({ lesson }) {
 
 /* ---------------- YouTube clips ---------------- */
 
-/* "https://youtu.be/ID?t=42", "watch?v=ID&t=1m2s", "shorts/ID", "embed/ID" or
-   a bare 11-character id → { videoId, t } (t in seconds or null) */
-function lwParseYouTube(input) {
-  const s = String(input || '').trim();
-  if (/^[\w-]{11}$/.test(s)) return { videoId: s, t: null };
-  const m = s.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);
-  if (!m) return null;
-  const tm = s.match(/[?&#](?:t|start)=([\dhms.]+)/);
-  let t = null;
-  if (tm) {
-    const v = tm[1];
-    if (/^\d+(\.\d+)?$/.test(v)) t = Number(v);
-    else {
-      const p = v.match(/(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/);
-      t = (Number(p[1] || 0) * 3600) + (Number(p[2] || 0) * 60) + Number(p[3] || 0);
-    }
-  }
-  return { videoId: m[1], t };
-}
-/* "1:04.5" / "64.5" / "1:02:03" → seconds (null if not a time) */
-function lwParseTime(str) {
-  const s = String(str == null ? '' : str).trim();
-  if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(s)) return null;
-  return s.split(':').reduce((acc, part) => acc * 60 + Number(part), 0);
-}
-/* 64.5 → "1:04.5", 4 → "0:04" */
-function lwFormatTime(sec) {
-  const v = Math.max(0, Number(sec) || 0);
-  const m = Math.floor(v / 60);
-  const rest = v - m * 60;
-  const whole = Math.floor(rest);
-  const tenth = Math.round((rest - whole) * 10);
-  return m + ':' + String(whole).padStart(2, '0') + (tenth ? '.' + (tenth === 10 ? 9 : tenth) : '');
-}
-
 /* the IFrame API script, loaded once */
 let lwYtLoading = null;
 function lwLoadYouTube() {
@@ -1824,9 +1690,6 @@ export {
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX. */
 Object.assign(window, {
-  lwParseYouTube,
-  lwParseTime,
-  lwFormatTime,
   YouTubeClip,
   VoicePicker,
   Marked,
@@ -1841,16 +1704,10 @@ Object.assign(window, {
   ActionsMenu,
   Modal,
   WordForm,
-  lwLeafGroups,
-  lwParseImportLine,
-  lwWordKey,
-  lwBlankSentence,
   SpeakButton,
   GeminiKeyModal,
   WeekChart,
   PronunciationCheck,
   lwCanRecognize,
-  lwMatchSpoken,
-  lwSpeechTokens,
   lwListenOnce,
 });

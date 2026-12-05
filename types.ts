@@ -78,6 +78,9 @@ export interface Group extends Owned {
   name: string;
   parentId?: string | null;
   color?: string;
+  /** uids of users who see this group besides its owner (set only by admins in
+      Admin → All words and groups; its words carry their own list) */
+  sharedWith?: string[];
   /** server time of the last change to the group or one of its shared words;
       devices re-read the group's shared words when it changes (wordsync.ts) */
   updatedAt?: unknown;
@@ -101,6 +104,8 @@ export interface WordForms {
 /** words/{id}. lwSetDoc replaces the whole doc, so edits start from the stored one. */
 export interface Word extends Owned {
   groupId: string;
+  /** uids of users who see this word besides its owner (admins set it) */
+  sharedWith?: string[];
   word: string;
   tr?: string;
   ipa?: string;

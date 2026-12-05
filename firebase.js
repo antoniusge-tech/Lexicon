@@ -270,13 +270,34 @@ function lwReadReport() {
 /* Listen to a query and pass every snapshot with a data change to onSnap.
    Metadata changes are listened to only so the meter sees the server answer
    that follows a cached one (the listener's data stays the same then). */
-function lwListen(q, label, onSnap) {
+function lwListen(q, label, onSnap, onError) {
   let first = true;
   let synced = false;
   return onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
     lwMeter(label, snap, !synced && !snap.metadata.fromCache);
     if (!snap.metadata.fromCache) synced = true;
     if (first || snap.docChanges().length) { first = false; onSnap(snap); }
+  }, onError);
+}
+
+/* ---------------- Docs given to particular users (sharedWith) ----------------
+   An admin can give a group or a word to chosen users: its `sharedWith` lists
+   their uids, and those users see it next to their own and the shared docs
+   (a third query, `sharedWith array-contains uid`). Without the rules or the
+   index deployed that query fails; the app then just shows no such docs. */
+
+/* groups seen by this device (any watcher), so a new word an admin writes
+   into a group given to users is given to the same users (lwSetDoc) */
+const lwGroupsSeen = new Map();
+let lwWriterIsAdmin = false;
+function lwRememberGroups(items) { items.forEach((g) => lwGroupsSeen.set(g.id, g)); }
+
+/* a live query of the docs of `name` given to this user; onItems([]) if it fails */
+function lwWatchMember(name, uid, lang, onItems) {
+  const q = query(col(name), where('sharedWith', 'array-contains', uid), ...(lang ? [where('lang', '==', lang)] : []));
+  return lwListen(q, name + ' (given to me)', (snap) => onItems(lwSnapItems(snap)), (e) => {
+    console.warn(name + ' given to this user: query failed (rules or index not deployed?)', e.code || e);
+    onItems([]);
   });
 }
 /* A one-off query, metered. */
@@ -291,7 +312,11 @@ const lwSnapItems = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 /* Subscribe to a collection, calling onChange(items) on every update.
    Returns an unsubscribe function. */
 function lwWatchCollection(name, onChange) {
-  return lwListen(col(name), name + ' (all)', (snap) => onChange(lwSnapItems(snap)));
+  return lwListen(col(name), name + ' (all)', (snap) => {
+    const items = lwSnapItems(snap);
+    if (name === LW_COLLECTIONS.groups) lwRememberGroups(items);
+    onChange(items);
+  });
 }
 
 /* Subscribe to a collection scoped to the given user. Returns an unsubscribe function. */
@@ -310,7 +335,18 @@ function lwWatchUserCollection(name, uid, onChange) {
 function lwWatchUserAndSharedCollection(name, uid, onChange, isAdmin, lang) {
   let own = null;
   let shared = null;
-  const emit = () => { if (own && shared) onChange([...own, ...shared]); };
+  /* groups can also be given to particular users (sharedWith) */
+  const members = name === LW_COLLECTIONS.groups;
+  let given = members ? null : [];
+  if (members) lwWriterIsAdmin = !!isAdmin;
+  const emit = () => {
+    if (!own || !shared || !given) return;
+    const list = [...own, ...shared];
+    const seen = new Set(list.map((d) => d.id));
+    const all = [...list, ...given.filter((d) => !seen.has(d.id))];
+    if (members) lwRememberGroups(all);
+    onChange(all);
+  };
   const inLang = lang ? [where('lang', '==', lang)] : [];
   const ownQuery = isAdmin
     ? query(col(name), where('userId', '==', uid), where('shared', '==', false), ...inLang)
@@ -324,7 +360,8 @@ function lwWatchUserAndSharedCollection(name, uid, onChange, isAdmin, lang) {
       : snap.docs.filter((d) => d.data().userId !== uid).map((d) => ({ id: d.id, ...d.data() }));
     emit();
   });
-  return () => { unsubOwn(); unsubShared(); };
+  const unsubGiven = members ? lwWatchMember(name, uid, lang, (items) => { given = items; emit(); }) : () => {};
+  return () => { unsubOwn(); unsubShared(); unsubGiven(); };
 }
 
 /* ---------------- Words: shared ones from the device cache ----------------
@@ -384,6 +421,7 @@ function lwKnownSharedWord(id) {
 function lwWatchWords({ uid, isAdmin, lang }, onChange) {
   const key = 'words:' + uid + ':' + lang;
   let own = null;
+  let given = null; // words an admin gave this user (sharedWith), live
   let cache = null;
   let groups = null;
   let stopped = false;
@@ -394,13 +432,14 @@ function lwWatchWords({ uid, isAdmin, lang }, onChange) {
   let runTimer = null;
   let checkTimer = null;
 
-  const emit = () => { if (own && cache) onChange(lwMergeWords(own, lwCachedWords(cache), uid, isAdmin)); };
+  const emit = () => { if (own && given && cache) onChange(lwMergeWords(own, lwCachedWords(cache), uid, isAdmin, given)); };
   const store = () => lwCacheSet(key, cache);
 
   const ownQuery = isAdmin
     ? query(col(LW_COLLECTIONS.words), where('userId', '==', uid), where('shared', '==', false), where('lang', '==', lang))
     : query(col(LW_COLLECTIONS.words), where('userId', '==', uid), where('lang', '==', lang));
   const unsubOwn = lwListen(ownQuery, 'words (own)', (snap) => { own = lwSnapItems(snap); emit(); });
+  const unsubGiven = lwWatchMember(LW_COLLECTIONS.words, uid, lang, (items) => { given = items; emit(); });
 
   const schedule = (ms) => { clearTimeout(runTimer); runTimer = setTimeout(run, ms); };
 
@@ -481,6 +520,7 @@ function lwWatchWords({ uid, isAdmin, lang }, onChange) {
       clearTimeout(runTimer);
       clearTimeout(checkTimer);
       unsubOwn();
+      unsubGiven();
       lwWordWatchers.delete(watcher);
     },
   };
@@ -502,6 +542,12 @@ function lwSetDoc(collectionName, item) {
   if (LW_LANG_COLLECTIONS.includes(collectionName) && !data.lang) data.lang = lwCurrentLang();
   // Romanian is read as written: a word saved without a transcription gets one by rule.
   if (collectionName === LW_COLLECTIONS.words && data.lang === 'ro' && !data.ipa && data.word) data.ipa = lwRoIpa(data.word, data.pos);
+  // A word an admin writes into a group given to users is given to them too
+  // (the rules let only admins set sharedWith).
+  if (collectionName === LW_COLLECTIONS.words && !data.sharedWith && lwWriterIsAdmin) {
+    const g = lwGroupsSeen.get(data.groupId);
+    if (g && g.sharedWith && g.sharedWith.length) data.sharedWith = g.sharedWith;
+  }
   // A group's stamp tells devices to re-read its shared words (lwWatchWords).
   // Stamps: a group's tells devices to re-read its shared words (lwWatchWords);
   // a lesson's lets devices ask only for changed lessons (lwWatchSince).
@@ -858,14 +904,43 @@ function lwAdminSetRole(uid, role) {
   return updateDoc(ref(LW_COLLECTIONS.users, uid), { role });
 }
 
+/* Admin: set who sees a group or word. `changes` is [{collection, id, sharedWith,
+   shared?, groupId? (words)}]; only those fields change. Every group touched, and
+   the group of every word touched, gets a new stamp, so devices that cache its
+   shared words re-read them (a word that stopped being shared drops out).
+   Written in batches of 400. */
+async function lwAdminSetMembers(changes) {
+  const stamp = new Set(changes.map((c) => (c.collection === LW_COLLECTIONS.groups ? c.id : c.groupId)).filter(Boolean));
+  changes.filter((c) => c.collection === LW_COLLECTIONS.groups).forEach((c) => stamp.delete(c.id));
+  const writes = [
+    ...changes.map(({ collection, id, sharedWith, shared }) => {
+      const data = { sharedWith };
+      if (shared !== undefined) data.shared = shared;
+      if (collection === LW_COLLECTIONS.groups) {
+        data.updatedAt = serverTimestamp();
+        if (lwGroupsSeen.has(id)) lwGroupsSeen.set(id, { ...lwGroupsSeen.get(id), ...data });
+      }
+      return [ref(collection, id), data];
+    }),
+    ...[...stamp].map((id) => [ref(LW_COLLECTIONS.groups, id), { updatedAt: serverTimestamp() }]),
+  ];
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = writeBatch(lwDb);
+    writes.slice(i, i + 400).forEach(([r, data]) => batch.update(r, data));
+    await batch.commit();
+  }
+}
+
 /* Fetch every group and word across all users, for the Admin "all data" screen. */
 async function lwAdminFetchAllData() {
   const [groupsSnap, wordsSnap] = await Promise.all([
     lwFetch(col(LW_COLLECTIONS.groups), 'groups (admin all data)'),
     lwFetch(col(LW_COLLECTIONS.words), 'words (admin all data)'),
   ]);
+  const groups = lwSnapItems(groupsSnap);
+  lwRememberGroups(groups);
   return {
-    groups: lwSnapItems(groupsSnap),
+    groups,
     words: lwSnapItems(wordsSnap),
   };
 }
@@ -879,7 +954,7 @@ export {
   lwAddBonusXp, lwRegister, lwLogin, lwLogout, lwResetPassword, lwDeleteAccount,
   lwWatchAuth, lwWatchUserDoc, lwUpdateUser, lwAuthInfo, lwSignInWithGoogle,
   lwCreateProfile, lwLinkGoogle, lwUnlinkGoogle, lwAdminFetchUsers, lwAdminSetRole,
-  lwAdminFetchAllData,
+  lwAdminFetchAllData, lwAdminSetMembers,
 };
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX,

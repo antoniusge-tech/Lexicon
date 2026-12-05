@@ -279,11 +279,42 @@ function lwSplitQuote(quote: unknown): { before: string; target: string; after: 
   return m ? { before: m[1], target: m[2], after: m[3] } : { before: String(quote || ''), target: '', after: '' };
 }
 
+/* ---------------- Spoken text (pronunciation check) ---------------- */
+
+/* the words of a text for comparing speech: lowercase, ş/ţ as ș/ț, ’ as ' */
+const lwSpeechTokens = (t: unknown): string[] => (lwNormLetters(String(t).toLowerCase()).replace(/[’]/g, "'").match(new RegExp('[' + LW_LETTERS + "0-9']+", 'g')) || []);
+
+/** which target tokens were heard (in order) and the share of them, 0–100 */
+export interface SpokenMatch { tokens: string[]; ok: boolean[]; score: number }
+
+/* which target tokens appear, in order, in what was heard (longest common
+   subsequence, so one slip doesn't shift everything after it) */
+function lwMatchSpoken(target: unknown, heard: unknown): SpokenMatch {
+  const a = lwSpeechTokens(target);
+  let b = lwSpeechTokens(heard);
+  /* recognisers sometimes split one word ("under stand"): glue it back for single words */
+  if (a.length === 1 && b.length > 1 && b.join('') === a[0]) b = [a[0]];
+  const eq = (x: string, y: string) => x === y || readingTokensMatch(x, y);
+  const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      dp[i][j] = eq(a[i], b[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ok = new Array<boolean>(a.length).fill(false);
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (eq(a[i], b[j])) { ok[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+  }
+  return { tokens: a, ok, score: a.length ? Math.round((ok.filter(Boolean).length / a.length) * 100) : 0 };
+}
+
 export {
   lwFindCardForClip, lwSplitQuote, LW_LETTERS, lwNormLetters, lwCollocKey,
   lwFindPhraseCards, lwCollocPartner, lwCleanGutenberg, lwWordCount, lwParagraphs,
   lwSplitChapters, lwSplitSentences, lwPaginate, lwTokenize, readingStem,
-  readingTokensMatch, lwWordsIndex, lwMatchOwnWord,
+  readingTokensMatch, lwWordsIndex, lwMatchOwnWord, lwSpeechTokens, lwMatchSpoken,
 };
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX. */
@@ -306,4 +337,6 @@ Object.assign(window, {
   readingTokensMatch,
   lwWordsIndex,
   lwMatchOwnWord,
+  lwSpeechTokens,
+  lwMatchSpoken,
 });

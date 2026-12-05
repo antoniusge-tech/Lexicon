@@ -262,7 +262,9 @@ function LibraryView({ groups, words, userId, username, isAdmin, progress, now, 
   const saveGroup = (g) => {
     const existing = groups.find((x) => x.id === g.id);
     const shared = existing ? existing.shared : isAdmin;
-    lwSetDoc(LW_COLLECTIONS.groups, { ...g, userId: (existing && existing.userId) || userId, username: (existing && existing.username) || username, shared })
+    // GroupForm returns only its own fields: keep who the group is given to
+    const sharedWith = existing && existing.sharedWith;
+    lwSetDoc(LW_COLLECTIONS.groups, { ...g, ...(sharedWith ? { sharedWith } : {}), userId: (existing && existing.userId) || userId, username: (existing && existing.username) || username, shared })
       .catch((e) => { console.error('saveGroup failed', e); alert('Could not save the group: ' + (e && e.message || e)); });
     if (!openGroups.includes(g.id)) setOpenGroups((o) => [...o, g.id]);
     if (g.parentId && !openGroups.includes(g.parentId)) setOpenGroups((o) => [...o, g.parentId]);

@@ -922,7 +922,7 @@ function App() {
               startAiFill={startImportAiFill} onImport={importWords}
               goLibrary={() => goTo('library')} />
           ) : tab === 'admin' && isAdmin ? (
-            <AdminView currentUid={authUser.uid} />
+            <AdminView currentUid={authUser.uid} lang={lang} />
           ) : tab === 'leveltest' ? (
             <LevelTestScreen lang={lang} user={userDoc} uid={authUser.uid} isAdmin={isAdmin} updateProfile={updateProfile}
               pushToast={pushToast} onClose={() => goTo('profile')} />

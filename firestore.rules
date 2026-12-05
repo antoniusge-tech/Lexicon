@@ -15,14 +15,23 @@ service cloud.firestore {
       return isSignedIn()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
-    // An update by the owner keeps the doc's owner and its shared flag: otherwise a
-    // user could hand a doc to another uid (it would show up in that user's "own"
-    // queries) or publish it. Admins may change both (Import, publishing).
+    // An update by the owner keeps the doc's owner, its shared flag and who it is
+    // given to (sharedWith): otherwise a user could hand a doc to another uid (it
+    // would show up in that user's "own" queries) or publish it. Admins may change
+    // all three (Import, publishing, giving to users).
     // The equality checks come first, so the get() in isAdmin() runs only when needed.
     function keepsOwnerAndShared() {
       return (request.resource.data.userId == resource.data.userId
-          && request.resource.data.shared == resource.data.shared)
+          && request.resource.data.shared == resource.data.shared
+          && request.resource.data.get('sharedWith', []) == resource.data.get('sharedWith', []))
         || isAdmin();
+    }
+    // Groups and words can be given to particular users: `sharedWith` lists their
+    // uids (read only; their list query filters sharedWith array-contains uid).
+    // Only admins set it.
+    function givenToMe() { return request.auth.uid in resource.data.sharedWith; }
+    function noSharedWithUnlessAdmin() {
+      return request.resource.data.get('sharedWith', []).size() == 0 || isAdmin();
     }
 
     match /users/{uid} {
@@ -52,25 +61,27 @@ service cloud.firestore {
     // list: a query is allowed only when its filters guarantee every result is
     // the caller's own doc or a shared one (admins may query anything)
     match /groups/{groupId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin());
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin() || givenToMe());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin() || givenToMe());
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin())
         && keepsOwnerAndShared();
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid
-        && (request.resource.data.shared == false || (request.resource.data.shared == true && isAdmin()));
+        && (request.resource.data.shared == false || (request.resource.data.shared == true && isAdmin()))
+        && noSharedWithUnlessAdmin();
     }
 
     match /words/{wordId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin());
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin() || givenToMe());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || resource.data.shared == true || isAdmin() || givenToMe());
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin())
         && keepsOwnerAndShared();
       // Admins may also create words owned by another user (Import into that user's group).
       allow create: if isSignedIn()
         && (request.resource.data.userId == request.auth.uid || isAdmin())
-        && (request.resource.data.shared == false || (request.resource.data.shared == true && isAdmin()));
+        && (request.resource.data.shared == false || (request.resource.data.shared == true && isAdmin()))
+        && noSharedWithUnlessAdmin();
     }
 
     // Leitner progress per user+word. Doc id is `${uid}_${wordId}`, so a user can

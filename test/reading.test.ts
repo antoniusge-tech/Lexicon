@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { lwSetCurrentLang } from '../data.js';
 import {
-  lwCleanGutenberg, lwCollocPartner, lwFindCardForClip, lwFindPhraseCards, lwMatchOwnWord,
+  lwCleanGutenberg, lwCollocPartner, lwFindCardForClip, lwFindPhraseCards, lwMatchOwnWord, lwMatchSpoken,
   lwNormLetters, lwPaginate, lwParagraphs, lwSplitChapters, lwSplitQuote, lwSplitSentences,
   lwTokenize, lwWordCount, lwWordsIndex, readingTokensMatch,
 } from '../reading.ts';
@@ -118,5 +118,45 @@ describe('collocations and clips', () => {
   it('splits a quote around [[the target]]', () => {
     expect(lwSplitQuote('Once you [[get the hang of it]], go.')).toEqual({ before: 'Once you ', target: 'get the hang of it', after: ', go.' });
     expect(lwSplitQuote('no mark')).toEqual({ before: 'no mark', target: '', after: '' });
+  });
+});
+
+describe('spoken text', () => {
+  it('marks every word when all were heard', () => {
+    expect(lwMatchSpoken('The cat sat.', 'the cat sat')).toEqual({ tokens: ['the', 'cat', 'sat'], ok: [true, true, true], score: 100 });
+  });
+
+  it('one wrong word does not shift the rest', () => {
+    const r = lwMatchSpoken('the cat sat on the mat', 'the dog sat on the mat');
+    expect(r.ok).toEqual([true, false, true, true, true, true]);
+    expect(r.score).toBe(83);
+  });
+
+  it('skips extra and missing words', () => {
+    expect(lwMatchSpoken('I really like tea', 'I like um tea').ok).toEqual([true, false, true, true]);
+  });
+
+  it('accepts inflections of the same stem', () => {
+    expect(lwMatchSpoken('walk', 'walks').score).toBe(100);
+  });
+
+  it('glues a single word the recogniser split', () => {
+    expect(lwMatchSpoken('understand', 'under stand').score).toBe(100);
+    expect(lwMatchSpoken('a understand', 'a under stand').score).toBe(50);
+  });
+
+  it('ignores case, apostrophes and cedillas', () => {
+    expect(lwMatchSpoken('Don’t stop', "don't STOP").score).toBe(100);
+    expect(lwMatchSpoken('școală', 'şcoală').score).toBe(100);
+  });
+
+  it('scores nothing heard or no target as 0', () => {
+    expect(lwMatchSpoken('hello', '').score).toBe(0);
+    expect(lwMatchSpoken('', 'hello')).toEqual({ tokens: [], ok: [], score: 0 });
+  });
+
+  it('Romanian matches by stem', () => {
+    lwSetCurrentLang('ro');
+    expect(lwMatchSpoken('casa', 'casele').score).toBe(100);
   });
 });

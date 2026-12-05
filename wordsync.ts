@@ -128,8 +128,13 @@ export function lwWordsCountOk(serverCount: number, cache: SharedWordsCache): bo
   return serverCount - lwCachedWords(cache).length === cache.countOffset;
 }
 
-/** The words the app shows: the user's own plus the shared ones. A non-admin's
-    own words come from their own query, so shared copies of them are skipped. */
-export function lwMergeWords(own: Word[], shared: Word[], uid: string, isAdmin: boolean): Word[] {
-  return isAdmin ? [...own, ...shared] : [...own, ...shared.filter((w) => w.userId !== uid)];
+/** The words the app shows: the user's own plus the shared ones, plus those an
+    admin gave this user (`member`, sharedWith). A non-admin's own words come from
+    their own query, so shared copies of them are skipped; a word that is both
+    shared and given to the user shows once. */
+export function lwMergeWords(own: Word[], shared: Word[], uid: string, isAdmin: boolean, member: Word[] = []): Word[] {
+  const list = isAdmin ? [...own, ...shared] : [...own, ...shared.filter((w) => w.userId !== uid)];
+  if (!member.length) return list;
+  const seen = new Set(list.map((w) => w.id));
+  return [...list, ...member.filter((w) => !seen.has(w.id))];
 }
