@@ -155,6 +155,51 @@ function RetentionRow({ stats, target }) {
   );
 }
 
+/* Profile → Learning → Daily reminder (reminder.ts). Asks for permission only
+   when switched on. It needs Lexicon open (a background tab or the installed app
+   running is enough); a closed app gets nothing, which needs push from a server. */
+function ReminderRow({ reminder, setReminder }) {
+  const supported = 'Notification' in window;
+  const [perm, setPerm] = useState(() => (supported ? Notification.permission : 'denied'));
+  const active = supported && reminder.on && perm === 'granted';
+
+  const toggle = async () => {
+    if (active) { setReminder({ ...reminder, on: false }); return; }
+    let p = Notification.permission;
+    if (p === 'default') {
+      try { p = await Notification.requestPermission(); } catch { p = Notification.permission; }
+      setPerm(p);
+    }
+    if (p === 'granted') setReminder({ ...reminder, on: true });
+  };
+
+  const sub = !supported ? 'Notifications aren\'t available in this browser. On iPhone, add Lexicon to the Home Screen first.'
+    : perm === 'denied' ? 'Notifications are blocked for this site. Allow them in the browser\'s site settings, then turn this on.'
+    : 'Works while Lexicon is open or installed and running in the background';
+
+  return (
+    <div className="setting-row setting-row-wrap">
+      <span className="setting-label">
+        <Ic.Clock />
+        <span className="setting-stack">
+          <span>Daily reminder</span>
+          <span className="setting-sub">{sub}</span>
+        </span>
+      </span>
+      {supported && perm !== 'denied' && (
+        <span className="reminder-controls">
+          {active && (
+            <input type="time" className="input reminder-time" value={reminder.time} aria-label="Reminder time"
+              onChange={(e) => { if (e.target.value) setReminder({ ...reminder, time: e.target.value }); }} />
+          )}
+          <button type="button" className={'switch' + (active ? ' on' : '')} role="switch" aria-checked={active}
+            aria-label="Daily reminder" onClick={toggle} />
+        </span>
+      )}
+    </div>
+  );
+}
+
 /* hand the browser a file to save */
 function lwDownload(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -230,7 +275,7 @@ function YourDataSection({ data, lang, pushToast }) {
 
 function ProfileView({ user, stats, badges, updateProfile, authInfo, refreshAuthInfo, pushToast, goLearn, goLevelTest, srs,
   theme, onToggleTheme, direction, setDirection, lang, langs, setLang, removeLang, onGeminiKey, onLogout, onDeleteAccount,
-  exportData }) {
+  exportData, reminder, setReminder }) {
   const fileRef = useRef(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -456,6 +501,7 @@ function ProfileView({ user, stats, badges, updateProfile, authInfo, refreshAuth
             ))}
           </div>
         </div>
+        <ReminderRow reminder={reminder} setReminder={setReminder} />
         {'speechSynthesis' in window && <VoicePicker key={lang} />}
         <div className="setting-row setting-row-wrap">
           <span className="setting-label"><Ic.Book /> Language you learn</span>

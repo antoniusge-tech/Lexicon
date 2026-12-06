@@ -136,3 +136,8 @@ button.setting-row:disabled { cursor: default; opacity: .5; }
 .setting-label svg { color: var(--on-surface-variant); }
 .setting-value { display: inline-flex; align-items: center; gap: 4px; color: var(--on-surface-variant); font-size: 14px; }
 .setting-danger, .setting-danger .setting-label svg { color: var(--error); }
+
+/* Profile → Learning → Daily reminder: a time field and a switch */
+.reminder-controls { display: inline-flex; align-items: center; gap: 12px; }
+.input.reminder-time { width: auto; padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+button.switch { border: 0; padding: 0; cursor: pointer; }

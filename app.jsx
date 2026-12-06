@@ -28,6 +28,7 @@ import { Ic } from './components/icons.jsx';
 import { Modal } from './components/ui.jsx';
 import { GeminiKeyModal } from './components/word-form.jsx';
 import { lwLeafGroups, lwParseImportLine } from './words.ts';
+import { lwNormReminder, lwReminderDue, lwReminderFrom, lwReminderText } from './reminder.ts';
 import { AuthView, ChooseUsernameView } from './auth.jsx';
 import { LW_LEARN_MODES, LW_SCREENS, lwHashToNav, lwNavToHash, lwNormNav } from './nav.ts';
 import {
@@ -61,6 +62,21 @@ function lwLoadReading(lang) {
   return { lang, cards, index: cards.length ? Math.min(index, cards.length - 1) : 0, status: 'idle', error: null };
 }
 
+/* Show the daily reminder: through the service worker when there is one (a tap
+   is handled in public/sw-notify.js; Android needs this way), else as a page
+   notification (npm run dev has no service worker). Tag: a newer one replaces it. */
+async function lwShowReminder({ title, body }) {
+  const options = { body, tag: 'lw-reminder', icon: 'icon-192.png', badge: 'icon-192.png', data: { hash: '#/learn/review' } };
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) { await reg.showNotification(title, options); return; }
+    const n = new Notification(title, options);
+    n.onclick = () => { window.focus(); window.location.hash = options.data.hash; n.close(); };
+  } catch (e) {
+    console.warn('Could not show the reminder:', e);
+  }
+}
+
 function App() {
   const [theme, setTheme] = useState(() => lwLoad(LW_KEYS.theme, 'light'));
   const [authUser, setAuthUser] = useState(undefined); // undefined = loading, null = signed out
@@ -71,6 +87,7 @@ function App() {
   const [words, setWords] = useState([]);
   const [progress, setProgress] = useState({}); // { [wordId]: FSRS progress doc }
   const [activityDocs, setActivityDocs] = useState([]); // daily activity docs of every language
+  const [activityReady, setActivityReady] = useState(false); // the first activity list has arrived (reminder)
   const [now, setNow] = useState(() => Date.now()); // ticks each minute so due counts stay fresh
   const [texts, setTexts] = useState([]); // reading texts: own + shared (meta only, chapters load on open)
   const [readingProgress, setReadingProgress] = useState({}); // { [textId]: reading_progress doc }
@@ -378,11 +395,11 @@ function App() {
 
   /* live sync with this user's progress + daily activity */
   useEffect(() => {
-    if (!authUser) { setProgress({}); setActivityDocs([]); return; }
+    if (!authUser) { setProgress({}); setActivityDocs([]); setActivityReady(false); return; }
     /* both come from the device cache plus the docs changed since (lwWatchSince) */
     const progressWatch = lwWatchProgress(authUser.uid, setProgress);
     const unsubProgress = () => progressWatch.stop();
-    const unsubActivity = lwWatchActivity(authUser.uid, setActivityDocs);
+    const unsubActivity = lwWatchActivity(authUser.uid, (docs) => { setActivityDocs(docs); setActivityReady(true); });
     return () => { unsubProgress(); unsubActivity(); };
   }, [authUser]);
 
@@ -619,6 +636,41 @@ function App() {
       retention: lwRetentionStats(activity, LW_RETENTION_DAYS, now),
     };
   }, [activity, progress, scopedWords, now, dailyGoal, reviewPlan, srs, selected, hardIds, lang, grammarPlan]);
+
+  /* The number of words due on the icon of the installed app (Chrome, Edge,
+     Android, iOS 16.4+ home-screen apps); browsers without the API skip it. */
+  useEffect(() => {
+    if (!('setAppBadge' in navigator)) return;
+    const n = authUser ? stats.dueCount : 0;
+    (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  }, [authUser, stats.dueCount]);
+
+  /* Daily reminder (reminder.ts), kept on this device like the permission.
+     Checked every minute (`now`) while Lexicon is open, also in a background tab;
+     the day it was shown is saved first, so other open tabs skip it. */
+  const [reminder, setReminderState] = useState(() => lwNormReminder(lwLoad(LW_KEYS.reminder, null)));
+  const setReminder = useCallback((next) => {
+    const r = lwReminderFrom(lwNormReminder(next), Date.now());
+    lwSave(LW_KEYS.reminder, r);
+    setReminderState(r);
+  }, []);
+  useEffect(() => {
+    if (!authUser || !activityReady || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const r = lwNormReminder(lwLoad(LW_KEYS.reminder, null)); // another tab may have shown it already
+    const t = Date.now();
+    if (!lwReminderDue(r, { todayAnswers: stats.todayAnswers, goal: stats.goal, visible: document.visibilityState === 'visible' }, t)) return;
+    const shown = { ...r, lastShown: lwLocalDate(t) };
+    lwSave(LW_KEYS.reminder, shown);
+    setReminderState(shown);
+    lwShowReminder(lwReminderText(stats.dueCount, stats.todayAnswers, stats.goal));
+  }, [now, reminder, authUser, activityReady, stats.todayAnswers, stats.goal, stats.dueCount]);
+  /* a tap on the reminder (public/sw-notify.js) asks this window to open Review */
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e) => { if (e.data && e.data.type === 'lw-open' && e.data.hash) window.location.hash = e.data.hash; };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
 
   /* Badges, per language like every other stat: metrics from the current
      language's data; earned ones are kept in users/{uid}.badges (badges_<lang>
@@ -967,6 +1019,7 @@ function App() {
               onGeminiKey={() => setGeminiKeyOpen(true)}
               onLogout={() => lwLogout()}
               onDeleteAccount={() => setDeleteAccountOpen(true)}
+              reminder={reminder} setReminder={setReminder}
               exportData={{
                 uid: authUser.uid, groups: scopedGroups, words: scopedWords, progress,
                 activity: Object.values(activity), lessonProgress, readingProgress,

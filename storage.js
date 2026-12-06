@@ -16,6 +16,7 @@ const LW_KEYS = {
   voice: 'lw_voice_v1', // {voiceURI, rate} — speech voice for this device ('' = auto)
   reviewScope: 'lw_review_scope_v1', // 'focus' | 'all' — which due words Learn → Review plays
   reading: 'lw_reading_cards_v1', // последняя пачка сгенерированных текстов-карточек
+  reminder: 'lw_reminder_v1', // {on, time: 'HH:MM', lastShown} — the daily reminder on this device (reminder.ts)
 };
 
 const lwUid = () => Math.random().toString(36).slice(2, 9);
