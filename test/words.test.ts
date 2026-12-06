@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { lwSetCurrentLang } from '../lang.js';
 import {
-  lwBlankSentence, lwLeafGroups, lwParseImportLine, lwWordForms, lwWordKey, lwWordOfTheDay,
+  lwBackupData, lwBlankSentence, lwExportGroupLabel, lwExportLine, lwExportWords, lwExportWordsText,
+  lwLeafGroups, lwParseImportLine, lwWordForms, lwWordKey, lwWordOfTheDay,
 } from '../words.ts';
+import type { Activity, Group, Progress, Word } from '../types.ts';
 
 afterEach(() => lwSetCurrentLang('en'));
 
@@ -137,5 +139,103 @@ describe('word of the day', () => {
 
   it('is null without words', () => {
     expect(lwWordOfTheDay([], progress, '2026-12-05', now)).toBeNull();
+  });
+});
+
+describe('export', () => {
+  const groups = [
+    { id: 'g1', name: 'Verbs', userId: 'me', shared: false },
+    { id: 'g2', name: 'Home', userId: 'me', shared: false, parentId: 'g3' },
+    { id: 'g3', name: 'Nouns', userId: 'me', shared: false },
+    { id: 'g4', name: 'Shared', userId: 'admin', shared: true },
+  ] as Group[];
+  const lucra = {
+    id: 'w1', userId: 'me', shared: false, groupId: 'g1', lang: 'ro', word: 'a lucra', ipa: 'a lukra', tr: 'работать',
+    example: 'Eu lucrez aici.', exampleTr: 'Я работаю здесь.', pos: 'verb',
+    forms: { pres1: 'lucrez', pres3: 'lucrează', subj3: 'lucreze', part: 'lucrat' },
+  } as Word;
+  const casa = { id: 'w2', userId: 'me', shared: false, groupId: 'g2', lang: 'ro', word: 'casă', tr: 'дом', pos: 'noun', forms: { gender: 'f', pl: 'case' } } as Word;
+  const tren = { id: 'w3', userId: 'admin', shared: true, groupId: 'g4', lang: 'ro', word: 'tren', tr: 'поезд' } as Word;
+  const masa = { id: 'w4', userId: 'admin', shared: true, groupId: 'g4', lang: 'ro', word: 'masă', tr: 'стол' } as Word;
+  const day = 86400000;
+  const p = (wordId: string) => ({ wordId, due: day, reps: 1, lapses: 0, stability: 2, difficulty: 5 }) as Progress;
+  const progress = { w1: p('w1'), 'w1~forms': p('w1~forms'), w3: p('w3') };
+
+  it('labels a subgroup with its parent', () => {
+    expect(lwExportGroupLabel(groups, 'g2')).toBe('Nouns / Home');
+    expect(lwExportGroupLabel(groups, 'g1')).toBe('Verbs');
+    expect(lwExportGroupLabel(groups, 'nope')).toBe('');
+  });
+
+  it('a line reads back in Import as the same word', () => {
+    for (const w of [lucra, casa, tren]) {
+      const back = lwParseImportLine(lwExportLine(w, 'Group', 'ro'), 'ro')!;
+      expect(back.word).toBe(w.word);
+      expect(back.ipa).toBe(w.ipa || '');
+      expect(back.tr).toBe(w.tr || '');
+      expect(back.example).toBe(w.example || '');
+      expect(back.exampleTr).toBe(w.exampleTr || '');
+      expect(back.pos).toBe(w.pos || '');
+      expect(back.forms).toEqual(w.forms);
+    }
+  });
+
+  it('keeps the group in the 8th column, which Import skips', () => {
+    const line = lwExportLine(casa, 'Nouns / Home', 'ro');
+    expect(line).toBe('casă |  | дом |  |  | noun | f, case | Nouns / Home');
+    expect(line.split('|')).toHaveLength(8);
+  });
+
+  it('keeps separators and line breaks out of the cells', () => {
+    const w = { ...tren, tr: 'поезд | состав', example: 'Trenul\nvine.' } as Word;
+    const back = lwParseImportLine(lwExportLine(w, 'A|B', 'ro'), 'ro')!;
+    expect(back.tr).toBe('поезд / состав');
+    expect(back.example).toBe('Trenul vine.');
+    expect(lwExportLine(w, 'A|B', 'ro').split('|')).toHaveLength(8);
+  });
+
+  it('My words are your own; Everything I study adds studied shared words', () => {
+    const all = [lucra, casa, tren, masa];
+    expect(lwExportWords(all, progress, 'me', 'own').map((w) => w.id)).toEqual(['w1', 'w2']);
+    expect(lwExportWords(all, progress, 'me', 'studied').map((w) => w.id)).toEqual(['w1', 'w2', 'w3']);
+  });
+
+  it('the file has one line per word, sorted by group, then word', () => {
+    const text = lwExportWordsText([tren, casa, lucra], groups, 'ro');
+    expect(text.trim().split('\n').map((l) => l.split(' | ')[0])).toEqual(['casă', 'tren', 'a lucra']);
+    expect(text.endsWith('\n')).toBe(true);
+  });
+
+  it('the backup holds the scope, its groups with parents, progress and this language only', () => {
+    const ts = { toMillis: () => 1234 };
+    const data = lwBackupData({
+      uid: 'me', lang: 'ro', scope: 'studied', groups,
+      words: [lucra, casa, tren, { ...masa, createdAt: ts as unknown as number }],
+      progress,
+      activity: [{ date: '2026-12-02', answers: 3 }, { date: '2026-12-01', answers: 5, updatedAt: ts }] as unknown as Activity[],
+      lessonProgress: { l1: { best: 10 }, l2: { best: 4 } },
+      readingProgress: { t1: { pct: 50 }, t2: { pct: 10 } },
+      lessonIds: ['l1'], textIds: ['t2'],
+    }, Date.UTC(2026, 11, 6)) as Record<string, any>;
+    expect(data.lang).toBe('ro');
+    expect(data.exportedAt).toBe('2026-12-06T00:00:00.000Z');
+    expect(data.words.map((w: Word) => w.id)).toEqual(['w1', 'w2', 'w3']);
+    expect(data.groups.map((g: Group) => g.id).sort()).toEqual(['g1', 'g2', 'g3', 'g4']);
+    expect(Object.keys(data.progress).sort()).toEqual(['w1', 'w1~forms', 'w3']);
+    expect(data.activity.map((a: Activity) => a.date)).toEqual(['2026-12-01', '2026-12-02']);
+    expect(data.activity[0].updatedAt).toBe(1234); // timestamps become ms
+    expect(Object.keys(data.lessonProgress)).toEqual(['l1']);
+    expect(Object.keys(data.readingProgress)).toEqual(['t2']);
+    expect(JSON.parse(JSON.stringify(data))).toEqual(data);
+  });
+
+  it('My words leaves out shared words and their groups', () => {
+    const data = lwBackupData({
+      uid: 'me', lang: 'ro', scope: 'own', groups, words: [lucra, casa, tren], progress, activity: [],
+      lessonProgress: {}, readingProgress: {}, lessonIds: [], textIds: [],
+    }, 0) as Record<string, any>;
+    expect(data.words.map((w: Word) => w.id)).toEqual(['w1', 'w2']);
+    expect(data.groups.map((g: Group) => g.id).sort()).toEqual(['g1', 'g2', 'g3']);
+    expect(Object.keys(data.progress).sort()).toEqual(['w1', 'w1~forms']);
   });
 });

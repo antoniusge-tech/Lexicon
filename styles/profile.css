@@ -129,7 +129,8 @@ html[data-theme="dark"] .btn.btn-google { background: #131314; color: #e3e3e3; b
   font: inherit; font-size: 15px; font-weight: 600; text-align: left;
 }
 button.setting-row { cursor: pointer; transition: background .15s ease; }
-button.setting-row:hover { background: var(--surface-low); }
+button.setting-row:hover:not(:disabled) { background: var(--surface-low); }
+button.setting-row:disabled { cursor: default; opacity: .5; }
 .setting-row:nth-child(even) { background: color-mix(in srgb, var(--surface-low) 50%, transparent); }
 .setting-label { display: inline-flex; align-items: center; gap: 12px; }
 .setting-label svg { color: var(--on-surface-variant); }

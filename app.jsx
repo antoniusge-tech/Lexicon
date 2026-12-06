@@ -966,7 +966,12 @@ function App() {
               lang={lang} langs={langs} setLang={setLang} removeLang={removeLang}
               onGeminiKey={() => setGeminiKeyOpen(true)}
               onLogout={() => lwLogout()}
-              onDeleteAccount={() => setDeleteAccountOpen(true)} />
+              onDeleteAccount={() => setDeleteAccountOpen(true)}
+              exportData={{
+                uid: authUser.uid, groups: scopedGroups, words: scopedWords, progress,
+                activity: Object.values(activity), lessonProgress, readingProgress,
+                lessonIds: scopedLessons.map((l) => l.id), textIds: scopedTexts.map((t) => t.id),
+              }} />
           )}
         </main>
       </div>

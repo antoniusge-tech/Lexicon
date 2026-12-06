@@ -8,8 +8,9 @@ import { lwHasGeminiKey } from '../ai.js';
 import { lwFileToPhoto } from '../photo.js';
 import {
   LW_BACKGROUND_OPTIONS, LW_CEFR_ALL, LW_GOAL_OPTIONS, LW_RETENTION_DAYS, LW_RETENTION_MIN_ANSWERS, LW_RETENTION_OPTIONS,
-  LW_SESSION_OPTIONS, LW_XP_GOAL_BONUS, lwFormatDuration,
+  LW_SESSION_OPTIONS, LW_XP_GOAL_BONUS, lwFormatDuration, lwLocalDate,
 } from '../progress.ts';
+import { lwBackupData, lwExportWords, lwExportWordsText } from '../words.ts';
 import { Ic } from '../components/icons.jsx';
 import { VoicePicker } from '../components/speech.jsx';
 import { Modal, WeekChart } from '../components/ui.jsx';
@@ -154,8 +155,82 @@ function RetentionRow({ stats, target }) {
   );
 }
 
+/* hand the browser a file to save */
+function lwDownload(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* Profile → Your data: the words of the current language as Import lines
+   (lwExportWordsText) and a JSON backup (lwBackupData), both from what App
+   already holds, so no Firestore reads. */
+function YourDataSection({ data, lang, pushToast }) {
+  const [scope, setScope] = useState('own');
+  const words = lwExportWords(data.words, data.progress, data.uid, scope);
+  const langName = lwLangInfo(lang).name;
+  const fileName = (ext) => 'lexicon-' + lang + '-' + lwLocalDate(Date.now()) + '.' + ext;
+  const saved = (what) => pushToast({ kind: 'success', title: what + ' saved', msg: 'Check your downloads.' });
+
+  const exportWords = () => {
+    lwDownload(fileName('txt'), lwExportWordsText(words, data.groups, lang), 'text/plain;charset=utf-8');
+    saved('Words file');
+  };
+  const exportBackup = () => {
+    const backup = lwBackupData({ ...data, lang, scope }, Date.now());
+    lwDownload(fileName('json'), JSON.stringify(backup, null, 2), 'application/json');
+    saved('Backup');
+  };
+
+  return (
+    <section className="settings-list">
+      <div className="setting-row setting-row-wrap">
+        <span className="setting-label">
+          <Ic.Library />
+          <span className="setting-stack">
+            <span>Words to export</span>
+            <span className="setting-sub">{langName} only · {words.length} {words.length === 1 ? 'word' : 'words'}</span>
+          </span>
+        </span>
+        <div className="seg">
+          <button type="button" className={'seg-btn' + (scope === 'own' ? ' on' : '')} aria-pressed={scope === 'own'}
+            onClick={() => setScope('own')} title="Words you added yourself">My words</button>
+          <button type="button" className={'seg-btn' + (scope === 'studied' ? ' on' : '')} aria-pressed={scope === 'studied'}
+            onClick={() => setScope('studied')} title="Your words plus shared words you have studied">Everything I study</button>
+        </div>
+      </div>
+      <button type="button" className="setting-row" onClick={exportWords} disabled={!words.length}>
+        <span className="setting-label">
+          <Ic.Cards />
+          <span className="setting-stack">
+            <span>Download words (.txt)</span>
+            <span className="setting-sub">Import lines with the group at the end; paste them back into Import</span>
+          </span>
+        </span>
+        <Ic.ChevronRight width="16" height="16" />
+      </button>
+      <button type="button" className="setting-row" onClick={exportBackup}>
+        <span className="setting-label">
+          <Ic.Bookmark />
+          <span className="setting-stack">
+            <span>Download backup (.json)</span>
+            <span className="setting-sub">Words, groups, progress and daily activity; keep it safe, restore isn't available yet</span>
+          </span>
+        </span>
+        <Ic.ChevronRight width="16" height="16" />
+      </button>
+    </section>
+  );
+}
+
 function ProfileView({ user, stats, badges, updateProfile, authInfo, refreshAuthInfo, pushToast, goLearn, goLevelTest, srs,
-  theme, onToggleTheme, direction, setDirection, lang, langs, setLang, removeLang, onGeminiKey, onLogout, onDeleteAccount }) {
+  theme, onToggleTheme, direction, setDirection, lang, langs, setLang, removeLang, onGeminiKey, onLogout, onDeleteAccount,
+  exportData }) {
   const fileRef = useRef(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -420,6 +495,9 @@ function ProfileView({ user, stats, badges, updateProfile, authInfo, refreshAuth
           <span className="setting-value">{lwHasGeminiKey() ? 'Connected' : 'Not set'} <Ic.ChevronRight width="16" height="16" /></span>
         </button>
       </section>
+
+      <h2 className="section-label">Your data</h2>
+      <YourDataSection data={exportData} lang={lang} pushToast={pushToast} />
 
       <h2 className="section-label">Account</h2>
       <section className="settings-list">
