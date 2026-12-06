@@ -56,5 +56,8 @@ describe('times', () => {
     expect(lwFormatTime(-3)).toBe('0:00');
     expect(lwFormatTime('x')).toBe('0:00');
     expect(lwParseTime(lwFormatTime(64.5))).toBe(64.5);
+    expect(lwFormatTime(59.96)).toBe('1:00');
+    expect(lwFormatTime(65.3)).toBe('1:05.3');
+    expect(lwFormatTime(9.94)).toBe('0:09.9');
   });
 });

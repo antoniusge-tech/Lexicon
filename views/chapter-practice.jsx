@@ -306,7 +306,12 @@ function PracticeDialogue({ dialogue, onAnswer, onFinish }) {
 
   const say = (text) => { if ('speechSynthesis' in window) { window.speechSynthesis.cancel(); window.speechSynthesis.speak(lwUtterance(lwUnmark(text), 1)); } };
   useEffect(() => { if (line && !isMine) say(line.text); }, [idx]); // eslint-disable-line
-  useEffect(() => { if (endRef.current) endRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [idx, done]);
+  useEffect(() => {
+    if (!endRef.current) return;
+    /* CSS can't turn off a smooth scroll started from JS: honour "reduce motion" here */
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    endRef.current.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }, [idx, done]);
   useEffect(() => () => { if (recRef.current) recRef.current.abort(); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }, []);
 
   const settle = (res) => {

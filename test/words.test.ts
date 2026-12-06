@@ -44,6 +44,12 @@ describe('Import lines', () => {
     expect(lwParseImportLine('  cat  |  kæt |  кот | The cat. ')).toEqual({ word: 'cat', ipa: 'kæt', tr: 'кот', example: 'The cat.', exampleTr: '' });
   });
 
+  it('a trailing | adds no column', () => {
+    expect(lwParseImportLine('cat | кот |')).toEqual({ word: 'cat', ipa: '', tr: 'кот', example: '', exampleTr: '' });
+    expect(lwParseImportLine('cat | kæt | кот |')).toEqual({ word: 'cat', ipa: 'kæt', tr: 'кот', example: '', exampleTr: '' });
+    expect(lwParseImportLine('house |')).toEqual({ word: 'house', ipa: '', tr: '', example: '', exampleTr: '' });
+  });
+
   it('keeps empty fields empty', () => {
     expect(lwParseImportLine('cat | | кот | | ', 'en')).toEqual({
       word: 'cat', ipa: '', tr: 'кот', example: '', exampleTr: '', pos: '', forms: undefined,

@@ -30,12 +30,12 @@ function lwParseTime(str: unknown): number | null {
 }
 /* 64.5 → "1:04.5", 4 → "0:04" */
 function lwFormatTime(sec: unknown): string {
-  const v = Math.max(0, Number(sec) || 0);
-  const m = Math.floor(v / 60);
-  const rest = v - m * 60;
-  const whole = Math.floor(rest);
-  const tenth = Math.round((rest - whole) * 10);
-  return m + ':' + String(whole).padStart(2, '0') + (tenth ? '.' + (tenth === 10 ? 9 : tenth) : '');
+  /* round to tenths first, so 59.96 carries over to 1:00 */
+  const tenths = Math.round(Math.max(0, Number(sec) || 0) * 10);
+  const m = Math.floor(tenths / 600);
+  const whole = Math.floor((tenths % 600) / 10);
+  const tenth = tenths % 10;
+  return m + ':' + String(whole).padStart(2, '0') + (tenth ? '.' + tenth : '');
 }
 
 export { lwParseYouTube, lwParseTime, lwFormatTime };

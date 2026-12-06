@@ -73,6 +73,10 @@ function lwLeafGroups<G extends { id: string; parentId?: string | null }>(groups
    column, comma-separated in slot order, forms.ts). null for one column. */
 function lwParseImportLine(line: string, lang: string = lwCurrentLang()): ImportRow | null {
   const parts = line.split('|').map((p) => p.trim());
+  /* a trailing '|' adds no column: 'cat | кот |' is word | translation, not
+     word | ipa | (empty). Only three columns are ambiguous: with four or more an
+     empty last field lands in the right place anyway. */
+  if (parts.length === 3 && parts[2] === '') parts.pop();
   if (parts.length >= 5) {
     const pos = lwNormPos(parts[5]) as PartOfSpeech | '';
     return {
