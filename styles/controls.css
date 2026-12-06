@@ -223,3 +223,14 @@ textarea.input.mono { font-style: normal; }
 }
 .swatch:hover { transform: scale(1.08); }
 .swatch.on { border-color: var(--on-surface); }
+
+/* ---------- Keyboard focus ----------
+   A clear ring only for keyboard focus (:focus-visible), not after a click.
+   --primary is light blue in the dark theme, so it shows on both. Text fields
+   keep their own underline (.input:focus); the week chart rings its bar. */
+:where(button, a[href], summary, [role="button"], [role="switch"], [role="menuitem"],
+  input[type="checkbox"], input[type="radio"], [tabindex]:not([tabindex="-1"])):not(.week-col):focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+.card-scene:focus-visible { outline-offset: 6px; border-radius: var(--radius-xl); }
+.tcard:focus-visible, .continue-card:focus-visible, .ai-card:focus-visible { outline-offset: 3px; }

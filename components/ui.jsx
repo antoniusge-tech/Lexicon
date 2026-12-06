@@ -18,7 +18,9 @@ function GroupChip({ group, groups, count, active, onToggle }) {
   );
 }
 
-/* ---------------- Actions menu (overflow "...") ---------------- */
+/* ---------------- Actions menu (overflow "...") ----------------
+   Keyboard: opening moves focus to the first item, ↑/↓ move between items,
+   Esc or Tab closes the menu and focus goes back to the "..." button. */
 function ActionsMenu({ items }) {
   const [open, setOpen] = React.useState(false);
   const [pos, setPos] = React.useState(null);
@@ -32,32 +34,62 @@ function ActionsMenu({ items }) {
     }
     setOpen((o) => !o);
   };
+  const closeToButton = () => {
+    setOpen(false);
+    if (btnRef.current) btnRef.current.focus({ preventScroll: true });
+  };
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     const h = (e) => {
       if (btnRef.current?.contains(e.target) || popRef.current?.contains(e.target)) return;
       setOpen(false);
     };
+    const close = () => setOpen(false);
     document.addEventListener('mousedown', h);
-    window.addEventListener('resize', () => setOpen(false));
-    window.addEventListener('scroll', () => setOpen(false), true);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
     return () => {
       document.removeEventListener('mousedown', h);
-      window.removeEventListener('resize', () => setOpen(false));
-      window.removeEventListener('scroll', () => setOpen(false), true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
     };
   }, [open]);
 
+  /* the first item takes focus once the menu is on screen */
+  React.useEffect(() => {
+    if (!open || !pos || !popRef.current) return;
+    const first = popRef.current.querySelector('button');
+    if (first) first.focus({ preventScroll: true });
+  }, [open, pos]);
+
+  const onMenuKey = (e) => {
+    const els = [...popRef.current.querySelectorAll('button')];
+    const i = els.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeToButton(); }
+    else if (e.key === 'Tab') { e.preventDefault(); closeToButton(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); els[(i + 1) % els.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length].focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); els[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); els[els.length - 1].focus(); }
+  };
+
   return (
     <div className="actions-menu">
-      <button ref={btnRef} className="icon-btn sm" onClick={toggle} aria-label="More actions" aria-expanded={open}>
+      <button ref={btnRef} type="button" className="icon-btn sm" onClick={toggle} aria-label="More actions"
+        aria-haspopup="menu" aria-expanded={open}>
         <Ic.MoreVertical />
       </button>
       {open && pos && createPortal(
-        <div ref={popRef} className="actions-menu-pop" style={{ top: pos.top, right: pos.right }} onClick={() => setOpen(false)}>
+        <div ref={popRef} className="actions-menu-pop" role="menu" style={{ top: pos.top, right: pos.right }}
+          onKeyDown={onMenuKey} onClick={() => setOpen(false)}>
           {items.map((it, i) => (
-            <button key={i} className={'actions-menu-item' + (it.danger ? ' danger' : '')} onClick={it.onClick}>
+            <button key={i} type="button" role="menuitem" className={'actions-menu-item' + (it.danger ? ' danger' : '')}
+              onClick={() => {
+                /* focus the "..." button first: a modal the item opens returns focus there */
+                if (btnRef.current) btnRef.current.focus({ preventScroll: true });
+                it.onClick();
+              }}>
               {it.icon}<span>{it.label}</span>
             </button>
           ))}
@@ -68,20 +100,86 @@ function ActionsMenu({ items }) {
   );
 }
 
+/* ---------------- Dialog focus ----------------
+   lwUseDialog(ref, onClose, active): while active, the element in ref behaves
+   as a modal dialog for the keyboard. Focus moves into it (an autoFocus field
+   keeps it, else the first control of .modal-body, else the first control),
+   Tab and Shift+Tab stay inside, Esc calls onClose, and on close focus goes back
+   to the element that had it when the dialog opened. Dialogs stack: only the
+   top one (the last opened) handles Tab and Esc, so Esc closes one at a time. */
+const LW_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), '
+  + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+const lwFocusables = (root) => [...root.querySelectorAll(LW_FOCUSABLE)]
+  .filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]'));
+const lwDialogStack = [];
+
+function lwUseDialog(ref, onClose, active = true) {
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
+  /* the element focused before the dialog opened, caught while rendering:
+     an autoFocus field inside the dialog takes focus before effects run */
+  const openerRef = React.useRef(null);
+  const wasActive = React.useRef(false);
+  if (active && !wasActive.current) openerRef.current = document.activeElement;
+  wasActive.current = active;
+
+  React.useEffect(() => {
+    const node = ref.current;
+    if (!active || !node) return undefined;
+    lwDialogStack.push(node);
+    if (!node.contains(document.activeElement)) {
+      const body = node.querySelector('.modal-body');
+      const first = (body && lwFocusables(body)[0]) || lwFocusables(node)[0];
+      (first || node).focus({ preventScroll: true });
+    }
+    const onKey = (e) => {
+      if (lwDialogStack[lwDialogStack.length - 1] !== node) return;
+      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
+      if (e.key !== 'Tab') return;
+      const els = lwFocusables(node);
+      if (!els.length) { e.preventDefault(); node.focus({ preventScroll: true }); return; }
+      const first = els[0];
+      const last = els[els.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || !node.contains(at))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === last || !node.contains(at))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      const i = lwDialogStack.lastIndexOf(node);
+      if (i >= 0) lwDialogStack.splice(i, 1);
+      /* back to the opener, unless the user has already moved on elsewhere */
+      const opener = openerRef.current;
+      const at = document.activeElement;
+      if (opener && opener.isConnected && opener.focus && (!at || at === document.body || node.contains(at))) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, [active, ref]);
+}
+
+/* Enter and Space activate an element with role="button" that isn't a <button> */
+function lwOnActivate(fn) {
+  return (e) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(e); }
+  };
+}
+
 /* ---------------- Modal shell ---------------- */
 /* sheet: on phones the modal docks to the bottom edge (bottom sheet) */
 function Modal({ title, onClose, children, footer, sheet }) {
-  React.useEffect(() => {
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+  const ref = React.useRef(null);
+  const titleId = React.useId();
+  lwUseDialog(ref, onClose);
   return (
     <div className={'modal-scrim' + (sheet ? ' modal-sheet' : '')} onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Ic.Close /></button>
+          <h3 id={titleId}>{title}</h3>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Ic.Close /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -126,7 +224,7 @@ function WeekChart({ days, goal }) {
   );
 }
 
-export { GroupChip, ActionsMenu, Modal, WeekChart };
+export { GroupChip, ActionsMenu, Modal, WeekChart, lwUseDialog, lwOnActivate };
 
 /* Console API: scripts/*.mjs and books run in the browser console and call these as window.lwX. */
 Object.assign(window, {

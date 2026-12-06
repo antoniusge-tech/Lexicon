@@ -56,23 +56,46 @@ const LW_IMPORT_ERROR_MSG = {
 /* Again / Know under a card — same as swiping left / right, but they show when
    the word comes back (FSRS, lwNextProgress). Know on a word reviewed early the
    same day changes nothing, so its label shows the time left until it is due. */
-function AnswerButtons({ prog, wordId, onAnswer }) {
+/* keys: the screen answers from the keyboard (lwLearnKey), so show the hint */
+function AnswerButtons({ prog, wordId, onAnswer, keys }) {
   const t = Date.now();
   const knowIn = lwNextProgress(prog || null, wordId, true, '', t).due - t;
   return (
-    <div className="answer-btns">
-      <button className="answer-btn answer-again" type="button" onClick={() => onAnswer('unknown')}>
-        <span className="answer-icon"><Ic.Close width="22" height="22" /></span>
-        <span className="answer-label">Again</span>
-        <span className="answer-int">{lwFormatInterval(LW_RELEARN_MS)}</span>
-      </button>
-      <button className="answer-btn answer-know" type="button" onClick={() => onAnswer('known')}>
-        <span className="answer-icon"><Ic.DoubleCheck width="22" height="22" /></span>
-        <span className="answer-label">Know</span>
-        <span className="answer-int">{lwFormatInterval(knowIn)}</span>
-      </button>
-    </div>
+    <>
+      <div className="answer-btns">
+        <button className="answer-btn answer-again" type="button" onClick={() => onAnswer('unknown')}
+          aria-keyshortcuts={keys ? '1 ArrowLeft' : undefined}>
+          <span className="answer-icon"><Ic.Close width="22" height="22" /></span>
+          <span className="answer-label">Again</span>
+          <span className="answer-int">{lwFormatInterval(LW_RELEARN_MS)}</span>
+        </button>
+        <button className="answer-btn answer-know" type="button" onClick={() => onAnswer('known')}
+          aria-keyshortcuts={keys ? '2 ArrowRight' : undefined}>
+          <span className="answer-icon"><Ic.DoubleCheck width="22" height="22" /></span>
+          <span className="answer-label">Know</span>
+          <span className="answer-int">{lwFormatInterval(knowIn)}</span>
+        </button>
+      </div>
+      {keys && <KeyHint>Space flip · 1 or ← Again · 2 or → Know</KeyHint>}
+    </>
   );
+}
+
+/* a small line with the keyboard keys of a screen; CSS shows it only on
+   devices with a mouse or trackpad (a keyboard is likely there) */
+function KeyHint({ children }) {
+  return <p className="key-hint" aria-hidden="true">{children}</p>;
+}
+
+/* Should a Learn screen take this key press as a shortcut? Not with Ctrl, Cmd
+   or Alt (browser shortcuts), not while typing in a field, and not while a
+   dialog or menu is open over the screen. */
+function lwLearnKey(e) {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false;
+  if (document.querySelector('[aria-modal="true"], [role="menu"]')) return false;
+  return true;
 }
 
 const LW_READING_GROUP = '__from_reading__'; // "+ Add to cards" default: the auto-created "From reading" group
@@ -94,7 +117,7 @@ function StatusBadge({ status }) {
 const LW_LIB_PAGE = 50; // word cards shown per "Show more"
 
 export {
-  lwLazy, AnswerButtons, LW_COLLOC_GROUP_NAME, LW_IMPORT_ERROR_MSG, LW_LIB_PAGE,
+  lwLazy, AnswerButtons, KeyHint, lwLearnKey, LW_COLLOC_GROUP_NAME, LW_IMPORT_ERROR_MSG, LW_LIB_PAGE,
   LW_READING_ERROR_MSG, LW_READING_GROUP, LW_READING_GROUP_NAME, LW_ROLE_LABEL,
   LW_STATUS_LABEL, LW_VIDEO_GROUP_NAME, StatusBadge, shuffle,
 };

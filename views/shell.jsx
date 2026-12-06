@@ -1,10 +1,10 @@
 /* shell.jsx — app shell: app bar, nav drawer, tab bar, toasts, group picker, language picker, group form. */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { lwUid } from '../storage.js';
 import { LW_LANGUAGES, lwLangInfo } from '../lang.js';
 import { Ic } from '../components/icons.jsx';
-import { GroupChip } from '../components/ui.jsx';
+import { GroupChip, lwUseDialog } from '../components/ui.jsx';
 import { lwLeafGroups } from '../words.ts';
 import { LW_HARD_GROUP } from '../progress.ts';
 
@@ -77,7 +77,7 @@ function ToastStack({ toasts, onDismiss, onAction }) {
 function AppBar({ onMenu, level, xp, onLevel }) {
   return (
     <header className="appbar">
-      <button className="icon-btn" onClick={onMenu} aria-label="Menu"><Ic.Menu /></button>
+      <button type="button" className="icon-btn" onClick={onMenu} aria-label="Menu"><Ic.Menu /></button>
       <span className="brand-name">Lexicon</span>
       <button className="level-chip" type="button" onClick={onLevel} title={xp + ' XP'}>
         <Ic.Star width="16" height="16" /> LVL {level}
@@ -92,16 +92,31 @@ function Avatar({ user, className = '' }) {
   return <span className={'avatar ' + className}>{((user && user.username) || '?').slice(0, 1).toUpperCase()}</span>;
 }
 
-function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, wordCount, requestCount, lang, langs, setLang, theme, onToggleTheme, onGeminiKey }) {
+/* below 1024px the drawer slides in over the page; from 1024px it is a permanent sidebar */
+const LW_DRAWER_NARROW = '(max-width: 1023.98px)';
+function lwUseMedia(query) {
+  const [hit, setHit] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
-    if (!open) return;
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [open, onClose]);
+    const mq = window.matchMedia(query);
+    const h = () => setHit(mq.matches);
+    h();
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, [query]);
+  return hit;
+}
+
+/* On narrow screens the open drawer is a modal dialog for the keyboard
+   (lwUseDialog: focus inside, Tab kept in, Esc closes, focus back to the menu
+   button), and the closed one is inert, so Tab doesn't walk through it off-screen. */
+function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, wordCount, requestCount, lang, langs, setLang, theme, onToggleTheme, onGeminiKey }) {
+  const narrow = lwUseMedia(LW_DRAWER_NARROW);
+  const ref = useRef(null);
+  const modal = narrow && open;
+  lwUseDialog(ref, onClose, modal);
 
   const item = (name, Icon, label, active, extra) => (
-    <button key={name} type="button" className={'nav-item' + (active ? ' on' : '')} onClick={() => goTo(name)}>
+    <button key={name} type="button" className={'nav-item' + (active ? ' on' : '')} aria-current={active ? 'page' : undefined} onClick={() => goTo(name)}>
       <Icon /><span className="nav-label">{label}</span>{extra}
     </button>
   );
@@ -111,7 +126,9 @@ function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, 
   return (
     <>
       <div className={'drawer-scrim' + (open ? ' open' : '')} onClick={onClose} />
-      <aside className={'drawer' + (open ? ' open' : '')}>
+      <aside ref={ref} className={'drawer' + (open ? ' open' : '')} tabIndex={-1}
+        role={modal ? 'dialog' : undefined} aria-modal={modal ? 'true' : undefined} aria-label="Menu"
+        inert={narrow && !open ? '' : undefined}>
         <div className="drawer-head">
           <div className="drawer-logo"><Ic.Library /></div>
           <div className="drawer-brand">
@@ -164,7 +181,7 @@ function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, 
         <div className="drawer-section">Settings</div>
         <nav className="drawer-nav">
           {item('profile', Ic.Person, 'Profile', tab === 'profile')}
-          <button type="button" className="nav-item" onClick={onToggleTheme}>
+          <button type="button" className="nav-item" role="switch" aria-checked={theme === 'dark'} onClick={onToggleTheme}>
             <Ic.Moon /><span className="nav-label">Dark theme</span>
             <span className={'switch' + (theme === 'dark' ? ' on' : '')} aria-hidden="true" />
           </button>
@@ -179,9 +196,9 @@ function NavDrawer({ open, onClose, tab, learnMode, goTo, stats, user, isAdmin, 
 
 function TabBar({ tab, goTo }) {
   return (
-    <nav className="tabbar">
+    <nav className="tabbar" aria-label="Sections">
       {LW_TABS.map(({ id, label, icon: Icon }) => (
-        <button key={id} type="button" className={'tab' + (tab === id ? ' on' : '')} onClick={() => goTo(id)}>
+        <button key={id} type="button" className={'tab' + (tab === id ? ' on' : '')} aria-current={tab === id ? 'page' : undefined} onClick={() => goTo(id)}>
           <Icon /><span>{label}</span>
         </button>
       ))}

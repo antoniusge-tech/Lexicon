@@ -7,7 +7,7 @@ import { FillCard, Flashcard, SpeakButton } from '../components/cards.jsx';
 import { Ic } from '../components/icons.jsx';
 import { lwBlankSentence } from '../words.ts';
 import { LW_LEARN_MODES } from '../nav.ts';
-import { AnswerButtons, shuffle } from './shared.jsx';
+import { AnswerButtons, KeyHint, lwLearnKey, shuffle } from './shared.jsx';
 
 function LearnView({ mode, setMode, modes, stats, studyStats, selectedCount, onPickGroups, reviewScope, setReviewScope, reviewPlan, children }) {
   /* on narrow screens the modes scroll sideways: keep the chosen one in view */
@@ -184,10 +184,10 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
   /* keyboard */
   useEffect(() => {
     const h = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (!lwLearnKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); setFlipped((f) => !f); }
-      else if (e.code === 'ArrowRight') { e.preventDefault(); mark('known'); }
-      else if (e.code === 'ArrowLeft') { e.preventDefault(); mark('unknown'); }
+      else if (e.code === 'ArrowRight' || e.key === '2') { e.preventDefault(); mark('known'); }
+      else if (e.code === 'ArrowLeft' || e.key === '1') { e.preventDefault(); mark('unknown'); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -225,7 +225,7 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
         )}
       </div>
       {entry && <HardWordNote prog={wordProgress[entry.id]} wordId={entry.id} hardIds={hardIds} toggleHard={toggleHard} />}
-      {entry && <AnswerButtons prog={wordProgress[entry.id]} wordId={entry.id} onAnswer={mark} />}
+      {entry && <AnswerButtons prog={wordProgress[entry.id]} wordId={entry.id} onAnswer={mark} keys />}
     </div>
   );
 }
@@ -237,7 +237,7 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
    first) and holds at most the session size; "Continue" loads the next session.
    Again brings the word back after 3–5 cards; it leaves the session after two
    right answers in a row (lwSessionAnswer). Know on a word not missed drops it.
-   Space flips, ← / → answer. */
+   Space flips; 1 or ← is Again, 2 or → is Know. */
 function ReviewView({ words, groupById, direction, progress, recordAnswer, hardIds, toggleHard, now, plan, scope, session, showAll, goStudy, goCategory }) {
   const [queue, setQueue] = useState(null); // null until the first build
   const [budget, setBudget] = useState(session > 0 ? session : Infinity); // new words this session may still take
@@ -290,10 +290,10 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
 
   useEffect(() => {
     const h = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (!lwLearnKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); setFlipped((f) => !f); }
-      else if (e.code === 'ArrowRight') { e.preventDefault(); mark('known'); }
-      else if (e.code === 'ArrowLeft') { e.preventDefault(); mark('unknown'); }
+      else if (e.code === 'ArrowRight' || e.key === '2') { e.preventDefault(); mark('known'); }
+      else if (e.code === 'ArrowLeft' || e.key === '1') { e.preventDefault(); mark('unknown'); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -345,7 +345,7 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
         )}
       </div>
       {entry && <HardWordNote prog={progress[entry.id]} wordId={entry.id} hardIds={hardIds} toggleHard={toggleHard} />}
-      {entry && <AnswerButtons prog={progress[entry.id]} wordId={entry.id} onAnswer={mark} />}
+      {entry && <AnswerButtons prog={progress[entry.id]} wordId={entry.id} onAnswer={mark} keys />}
     </div>
   );
 }
@@ -460,6 +460,20 @@ function ChoiceView({ words, selected, hardIds, groupById, direction, progress, 
     advanceTimer.current = setTimeout(advance, CHOICE_ADVANCE_DELAY);
   }, [pickedId, current, advance, recordAnswer]);
 
+  /* keyboard: 1–4 pick an option, in the order shown */
+  useEffect(() => {
+    const h = (e) => {
+      if (!lwLearnKey(e) || pickedId) return;
+      const n = Number(e.key);
+      if (Number.isInteger(n) && n >= 1 && n <= optionIds.length) {
+        const id = optionIds[n - 1];
+        if (words.some((w) => w.id === id)) { e.preventDefault(); pick(id); }
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [pick, pickedId, optionIds, words]);
+
   const entry = current ? words.find((w) => w.id === current) : null;
   const group = entry ? groupById[entry.groupId] : null;
   const allDone = pool.length > 0 && !entry;
@@ -503,13 +517,19 @@ function ChoiceView({ words, selected, hardIds, groupById, direction, progress, 
                 else if (id === pickedId) cls += ' choice-opt-wrong';
               }
               return (
-                <button key={id} type="button" className={cls} disabled={!!pickedId} onClick={() => pick(id)}>
+                <button key={id} type="button" className={cls} disabled={!!pickedId} onClick={() => pick(id)}
+                  aria-keyshortcuts={String(optionIds.indexOf(id) + 1)}>
                   <span className="choice-opt-label">{label}</span>
                   {askEnglish && <SpeakButton word={opt.word} />}
                 </button>
               );
             })}
           </div>
+          <KeyHint>1–{optionIds.length} pick an answer</KeyHint>
+          {/* the result, read out by screen readers (colours alone don't say it) */}
+          <p className="sr-only" aria-live="polite">
+            {pickedId ? (pickedId === current ? 'Correct' : 'The answer is ' + (askEnglish ? entry.word : entry.tr)) : ''}
+          </p>
         </div>
       ) : allDone ? (
         <div className="empty-card">

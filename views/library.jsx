@@ -347,7 +347,8 @@ function LibraryView({ groups, words, userId, username, isAdmin, progress, now, 
       <div className="lib-head">
         <div className="lib-search">
           <Ic.Search className="lib-search-icon" />
-          <input className="input" type="text" placeholder={lib.view === 'colloc' ? 'Search collocations…' : 'Search words or translations…'}
+          <input className="input" type="text" aria-label={lib.view === 'colloc' ? 'Search collocations' : 'Search words'}
+            placeholder={lib.view === 'colloc' ? 'Search collocations…' : 'Search words or translations…'}
             value={query} onChange={(e) => { setQuery(e.target.value); setLimit(LW_LIB_PAGE); }} />
         </div>
         <div className="lib-head-actions">

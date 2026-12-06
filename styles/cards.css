@@ -428,3 +428,14 @@ html[data-theme="dark"] .chip-on { color: var(--on-primary); }
 
 /* controls */
 .controls { display: flex; gap: 10px; align-items: center; }
+
+/* ---------- Reduced motion ----------
+   With "reduce motion" on in the system, cards flip, slide and shuffle at once
+   instead of turning in 3D or flying off; other transitions are cut to a blink. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}

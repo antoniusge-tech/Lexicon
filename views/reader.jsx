@@ -16,7 +16,7 @@ import {
 import { SpeakButton } from '../components/cards.jsx';
 import { Ic } from '../components/icons.jsx';
 import { lwCanRecognize, PronunciationCheck } from '../components/speech.jsx';
-import { Modal } from '../components/ui.jsx';
+import { lwOnActivate, Modal } from '../components/ui.jsx';
 import { GeminiKeyModal, WordForm } from '../components/word-form.jsx';
 import { lwLeafGroups } from '../words.ts';
 import {
@@ -424,7 +424,7 @@ function TapText({ text, wordIndex, progress, now, onTap, activeToken }) {
       <span key={i} role="button" tabIndex={0}
         className={'tw' + (own ? ' tw-known tw-' + status : '') + (activeToken === part ? ' tw-active' : '')}
         onClick={(e) => { e.stopPropagation(); onTap(part); }}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onTap(part); } }}>
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onTap(part); } }}>
         {part}
       </span>
     );
@@ -557,7 +557,7 @@ function lwReadMinutes(words) { return Math.max(1, Math.round(words / 200)); }
 function TextCard({ text, prog, canDelete, onOpen, onDelete }) {
   const mins = lwReadMinutes(text.wordCount || 0);
   return (
-    <article className="tcard" onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
+    <article className="tcard" onClick={onOpen} role="button" tabIndex={0} onKeyDown={lwOnActivate(onOpen)}>
       <TextCover text={text} />
       <div className="tcard-main">
         <div className="tcard-tags">
@@ -604,7 +604,8 @@ function ReadingHome({ texts, progressByText, userId, isAdmin, aiReady, onOpen, 
       </div>
 
       {lastText && (
-        <section className="continue-card" onClick={() => onOpen(lastText.id)} role="button" tabIndex={0}>
+        <section className="continue-card" onClick={() => onOpen(lastText.id)} role="button" tabIndex={0}
+          onKeyDown={lwOnActivate(() => onOpen(lastText.id))}>
           <TextCover text={lastText} />
           <div className="continue-main">
             <span className="wotd-kicker">Continue reading</span>
@@ -618,7 +619,7 @@ function ReadingHome({ texts, progressByText, userId, isAdmin, aiReady, onOpen, 
         </section>
       )}
 
-      <section className="ai-card" onClick={onOpenAi} role="button" tabIndex={0}>
+      <section className="ai-card" onClick={onOpenAi} role="button" tabIndex={0} onKeyDown={lwOnActivate(onOpenAi)}>
         <span className="tile-icon tile-icon-blue"><Ic.Bulb width="18" height="18" /></span>
         <div className="ai-card-main">
           <h2 className="dash-title">AI practice</h2>

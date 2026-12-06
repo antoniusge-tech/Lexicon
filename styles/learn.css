@@ -48,6 +48,14 @@ html[data-theme="dark"] .mode-pill-count { color: var(--on-primary); }
 .answer-btn:hover { transform: translateY(-2px); }
 .answer-btn:active { transform: scale(.98); }
 .answer-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+/* keyboard keys of a Learn screen: only where a mouse or trackpad suggests a keyboard */
+.key-hint { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .key-hint {
+    display: block; margin: 12px auto 0; max-width: 440px; text-align: center;
+    font-size: 12px; color: var(--on-surface-variant); opacity: .8;
+  }
+}
 .answer-int { font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: none; opacity: .75; }
 .answer-again { background: var(--surface-high); color: var(--on-surface-variant); }
 .answer-again .answer-icon { background: var(--surface-lowest); color: var(--error); }

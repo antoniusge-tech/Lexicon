@@ -77,5 +77,10 @@ h1, h2, h3, .brand-name, .empty-title, .lib-title, .reading-title, .grp-name, .m
 #root { min-height: 100%; }
 button { font-family: inherit; cursor: pointer; }
 ::selection { background: var(--primary); color: var(--on-primary); }
+/* text for screen readers only (e.g. the result of a Choice answer) */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
 
 .app { min-height: 100dvh; display: flex; flex-direction: column; }
