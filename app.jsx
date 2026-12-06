@@ -10,7 +10,7 @@ import {
   lwSaveText, lwSetDoc, lwUpdateUser, lwWatchAuth, lwWatchClips, lwWatchCollection,
   lwWatchLessons, lwWatchUserAndSharedCollection, lwWatchUserCollection, lwWatchUserDoc, lwWatchWords, lwWatchProgress,
   lwWatchActivity, lwWatchWordRequests,
-} from './firebase.js';
+} from './firebase.ts';
 import { LW_KEYS, lwLoad, lwSave, lwUid } from './storage.js';
 import {
   lwCefrField, lwCurrentLang, lwDocLang, lwLangField, lwLangInfo, lwSetCurrentLang, lwUserLangs,

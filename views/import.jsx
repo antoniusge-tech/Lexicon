@@ -8,7 +8,7 @@ import { lwCurrentLang, lwLangInfo } from '../lang.js';
 import { lwHasGeminiKey } from '../ai.js';
 import {
   LW_COLLECTIONS, lwDeleteWordRequest, lwSendWordRequest, lwSetDoc, lwUpdateWordRequest, lwWatchWordRequests,
-} from '../firebase.js';
+} from '../firebase.ts';
 import { Ic } from '../components/icons.jsx';
 import { GeminiKeyModal } from '../components/word-form.jsx';
 import { lwLeafGroups, lwParseImportLine, lwWordKey } from '../words.ts';

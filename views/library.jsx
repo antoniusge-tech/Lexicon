@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   LW_COLLECTIONS, lwDeleteDoc, lwDeleteProgressForWords, lwDeleteWordsByGroup, lwSetDoc,
-} from '../firebase.js';
+} from '../firebase.ts';
 import { LW_KEYS, lwLoad, lwSave } from '../storage.js';
 import { lwCurrentLang } from '../lang.js';
 import { lwAiFillForms, lwAiTagPos, lwHasGeminiKey } from '../ai.js';

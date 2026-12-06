@@ -1,7 +1,7 @@
 /* reader.jsx — Reading: books list, reader, word sheet, AI reading cards. */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { lwGetChapter, lwSaveReadingProgress } from '../firebase.js';
+import { lwGetChapter, lwSaveReadingProgress } from '../firebase.ts';
 import { LW_KEYS, lwLoad, lwSave, lwUid } from '../storage.js';
 import { LW_CEFR_LEVELS } from '../lang.js';
 import {

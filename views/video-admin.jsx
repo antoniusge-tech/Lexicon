@@ -1,7 +1,7 @@
 /* video-admin.jsx — Learn → Video → Manage clips (admins). */
 
 import { useState, useRef } from 'react';
-import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.js';
+import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.ts';
 import { lwUid } from '../storage.js';
 import { LW_POS, lwLangInfo } from '../lang.js';
 import { Ic } from '../components/icons.jsx';

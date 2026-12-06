@@ -1,4 +1,4 @@
-/* firebase.js — Firebase init + per-user Firestore data layer + auth */
+/* firebase.ts — Firebase init + per-user Firestore data layer + auth */
 
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
@@ -7,10 +7,14 @@ import {
   sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut,
   unlink,
 } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, getFirestore, increment,
   initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, query,
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
+} from 'firebase/firestore';
+import type {
+  DocumentData, DocumentReference, Firestore, FirestoreError, Query, QuerySnapshot, Unsubscribe,
 } from 'firebase/firestore';
 import { lwCurrentLang } from './lang.js';
 import { lwRoIpa } from './ipa.ts';
@@ -20,11 +24,23 @@ import {
   lwProgressByWord, lwPutDeltaDocs, lwPutLocalDoc, lwRemoveDeltaDocs, lwBumpLocalDoc,
 } from './deltasync.ts';
 import {
-  lwCachedWords, lwEmptyWordsCache, lwFindCachedWord, lwMergeWords, lwNormWordsCache,
+  lwCachedWords, lwFindCachedWord, lwMergeWords, lwNormWordsCache,
   lwAdoptOwnStamps, lwPutCachedWord, lwRemoveCachedWord, lwStampMs, lwWithGroupWords, lwWithoutGroups,
   lwWordSyncPlan, lwWordsCountOk,
 } from './wordsync.ts';
 import { lwConsoleFirebase } from './firebase-console.js';
+import type { CachedDoc, DeltaCache } from './deltasync.ts';
+import type { SharedWordsCache, Stamp } from './wordsync.ts';
+import type {
+  Activity, Clip, Group, Lesson, LevelQuestion, Progress, Text, UserDoc, Word, WordRequest,
+} from './types.ts';
+
+/** a doc as read from Firestore: its fields plus its id */
+type Item = { id: string } & DocumentData;
+/** an Error with a code the UI maps to a message ('lw/username-taken'…) */
+const lwCodedError = (message: string, code: string) => Object.assign(new Error(message), { code });
+/** `e.code || e`: the code of a Firebase error, or whatever was thrown (for logs) */
+const lwErrCode = (e: unknown): unknown => (e as { code?: unknown } | null)?.code || e;
 
 const LW_FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAFNfL2zqb5jqhEzTHVYzQx0DLQfCHpt14',
@@ -41,7 +57,7 @@ const lwApp = getApps().length ? getApp() : initializeApp(LW_FIREBASE_CONFIG);
 /* Offline cache: reads come from IndexedDB and writes queue up while the network
    is gone, then sync; open tabs share it. Where IndexedDB is unavailable the SDK
    logs a warning and keeps working with a memory cache. */
-const lwDb = (() => {
+const lwDb: Firestore = (() => {
   try {
     return initializeFirestore(lwApp, {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
@@ -55,8 +71,8 @@ const lwDb = (() => {
 const lwAuth = getAuth(lwApp);
 
 /* references by path: col('words'), ref('users', uid), ref('texts', id, 'chapters', '0') */
-const col = (...path) => collection(lwDb, ...path);
-const ref = (...path) => doc(lwDb, ...path);
+const col = (path: string, ...rest: string[]) => collection(lwDb, path, ...rest);
+const ref = (path: string, ...rest: string[]) => doc(lwDb, path, ...rest);
 
 const LW_COLLECTIONS = {
   groups: 'groups',
@@ -73,23 +89,21 @@ const LW_COLLECTIONS = {
   levelQuestions: 'level_questions',
   clips: 'clips',
   wordRequests: 'word_requests',
-};
+} as const;
+/** a collection's Firestore name: a value of LW_COLLECTIONS ('reading_progress', not 'readingProgress') */
+type CollectionName = (typeof LW_COLLECTIONS)[keyof typeof LW_COLLECTIONS];
 
 /* Legacy accounts (registered before real emails) authenticate via a synthetic
    email derived from the username. New accounts use the user's real email. */
-function lwUsernameToEmail(username) {
+function lwUsernameToEmail(username: string): string {
   return username.trim().toLowerCase() + '@lexicon.local';
 }
 
-async function lwRegister(username, email, password) {
+async function lwRegister(username: string, email: string, password: string): Promise<User> {
   const name = username.trim();
   const nameLower = name.toLowerCase();
   const existing = await getDoc(ref(LW_COLLECTIONS.usernames, nameLower));
-  if (existing.exists()) {
-    const err = new Error('This username is taken.');
-    err.code = 'lw/username-taken';
-    throw err;
-  }
+  if (existing.exists()) throw lwCodedError('This username is taken.', 'lw/username-taken');
   const cred = await createUserWithEmailAndPassword(lwAuth, email.trim(), password);
   const uid = cred.user.uid;
   await setDoc(ref(LW_COLLECTIONS.users, uid), {
@@ -103,31 +117,27 @@ async function lwRegister(username, email, password) {
 }
 
 /* identifier is either an email or a username (legacy synthetic-email accounts) */
-async function lwLogin(identifier, password) {
+async function lwLogin(identifier: string, password: string): Promise<User> {
   const id = identifier.trim();
   const email = id.includes('@') ? id : lwUsernameToEmail(id);
   const cred = await signInWithEmailAndPassword(lwAuth, email, password);
   return cred.user;
 }
 
-function lwResetPassword(email) {
+function lwResetPassword(email: string): Promise<void> {
   return sendPasswordResetEmail(lwAuth, email.trim());
 }
 
 /* Permanently delete the signed-in user's account: re-auth (Firebase requires a
    recent login before user.delete()), then remove their words, groups, username
    reservation and profile doc, and finally the Auth record itself. */
-async function lwDeleteAccount(password) {
+async function lwDeleteAccount(password: string): Promise<void> {
   const user = lwAuth.currentUser;
-  if (!user) {
-    const err = new Error('Not signed in');
-    err.code = 'lw/not-signed-in';
-    throw err;
-  }
+  if (!user) throw lwCodedError('Not signed in', 'lw/not-signed-in');
   /* Firebase wants a recent sign-in: password accounts confirm with the
      password, Google-only accounts with a Google popup. */
   if (lwHasPassword(user)) {
-    const cred = EmailAuthProvider.credential(user.email, password);
+    const cred = EmailAuthProvider.credential(user.email!, password); // a password account always has an email
     await reauthenticateWithCredential(user, cred);
   } else {
     await reauthenticateWithPopup(user, lwGoogleProvider());
@@ -160,7 +170,7 @@ function lwLogout() {
 }
 
 /* Subscribe to auth state changes. Returns an unsubscribe function. */
-function lwWatchAuth(onChange) {
+function lwWatchAuth(onChange: (user: User | null) => void): Unsubscribe {
   return onAuthStateChanged(lwAuth, onChange);
 }
 
@@ -168,29 +178,29 @@ function lwWatchAuth(onChange) {
    onChange(null) when the server says there is no profile (a new Google user).
    A "missing" answer from the offline cache alone is ignored — the doc may just
    not be cached on this device yet. Returns an unsubscribe function. */
-function lwWatchUserDoc(uid, onChange) {
+function lwWatchUserDoc(uid: string, onChange: (profile: UserDoc | null) => void): Unsubscribe {
   return onSnapshot(ref(LW_COLLECTIONS.users, uid), { includeMetadataChanges: true }, (d) => {
     if (!d.exists() && d.metadata.fromCache) return;
-    onChange(d.exists() ? { id: d.id, ...d.data() } : null);
+    onChange(d.exists() ? { id: d.id, ...d.data() } as UserDoc : null);
   });
 }
 
 /* Update some of the signed-in user's own profile fields (lang, dailyGoal, cefr, avatar…). */
-function lwUpdateUser(uid, fields) {
-  const data = { ...fields };
+function lwUpdateUser(uid: string, fields: Record<string, unknown>): Promise<void> {
+  const data: DocumentData = { ...fields };
   Object.keys(data).forEach((k) => { if (data[k] === undefined) delete data[k]; });
   return updateDoc(ref(LW_COLLECTIONS.users, uid), data);
 }
 
 /* ---------------- Google sign-in ---------------- */
 
-function lwGoogleProvider() {
+function lwGoogleProvider(): GoogleAuthProvider {
   const p = new GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
   return p;
 }
 
-function lwHasPassword(user) {
+function lwHasPassword(user: User | null): boolean {
   return !!user && user.providerData.some((p) => p.providerId === 'password');
 }
 
@@ -204,11 +214,11 @@ function lwAuthInfo() {
 
 /* Popup sign-in; falls back to a full-page redirect when the popup is blocked.
    A first-time Google user has no profile yet — App then asks for a username. */
-async function lwSignInWithGoogle() {
+async function lwSignInWithGoogle(): Promise<User | null> {
   try {
     return (await signInWithPopup(lwAuth, lwGoogleProvider())).user;
   } catch (e) {
-    if (e && e.code === 'auth/popup-blocked') {
+    if ((e as { code?: unknown } | null)?.code === 'auth/popup-blocked') {
       await signInWithRedirect(lwAuth, lwGoogleProvider());
       return null;
     }
@@ -219,16 +229,12 @@ async function lwSignInWithGoogle() {
 /* Create the profile for a signed-in user who has none (first Google sign-in).
    The username is reserved first: usernames/{name} can only be created, never
    overwritten, so a taken name fails here before anything else is written. */
-async function lwCreateProfile(username) {
-  const user = lwAuth.currentUser;
+async function lwCreateProfile(username: string): Promise<void> {
+  const user = lwAuth.currentUser!; // App shows ChooseUsernameView only to a signed-in user
   const name = username.trim();
   const nameLower = name.toLowerCase();
   const existing = await getDoc(ref(LW_COLLECTIONS.usernames, nameLower));
-  if (existing.exists()) {
-    const err = new Error('This username is taken.');
-    err.code = 'lw/username-taken';
-    throw err;
-  }
+  if (existing.exists()) throw lwCodedError('This username is taken.', 'lw/username-taken');
   await setDoc(ref(LW_COLLECTIONS.usernames, nameLower), { uid: user.uid });
   await setDoc(ref(LW_COLLECTIONS.users, user.uid), {
     username: name,
@@ -238,12 +244,13 @@ async function lwCreateProfile(username) {
   });
 }
 
+/* Profile offers these only to a signed-in user */
 function lwLinkGoogle() {
-  return linkWithPopup(lwAuth.currentUser, lwGoogleProvider());
+  return linkWithPopup(lwAuth.currentUser!, lwGoogleProvider());
 }
 
 function lwUnlinkGoogle() {
-  return unlink(lwAuth.currentUser, 'google.com');
+  return unlink(lwAuth.currentUser!, 'google.com');
 }
 
 /* ---------------- Read meter ----------------
@@ -252,15 +259,16 @@ function lwUnlinkGoogle() {
    Type lwReadReport() in the browser console to see the table.
    The first server snapshot of a listener is counted in full: an upper bound,
    since a listener resumed within 30 min is billed only for changed docs. */
-const lwReadStats = {};
-function lwMeter(label, snap, full) {
+interface ReadStat { snapshots: number; fromCache: number; serverDocs: number; docs: number }
+const lwReadStats: Record<string, ReadStat> = {};
+function lwMeter(label: string, snap: QuerySnapshot, full: boolean): void {
   const s = lwReadStats[label] || (lwReadStats[label] = { snapshots: 0, fromCache: 0, serverDocs: 0, docs: 0 });
   s.snapshots++;
   s.docs = snap.size;
   if (snap.metadata.fromCache) { s.fromCache++; return; }
   s.serverDocs += full ? snap.size : snap.docChanges().filter((c) => c.type !== 'removed').length;
 }
-function lwReadReport() {
+function lwReadReport(): number {
   const rows = Object.entries(lwReadStats).map(([label, s]) => ({ label, ...s }))
     .sort((a, b) => b.serverDocs - a.serverDocs);
   console.table(rows);
@@ -272,7 +280,8 @@ function lwReadReport() {
 /* Listen to a query and pass every snapshot with a data change to onSnap.
    Metadata changes are listened to only so the meter sees the server answer
    that follows a cached one (the listener's data stays the same then). */
-function lwListen(q, label, onSnap, onError) {
+function lwListen(q: Query, label: string, onSnap: (snap: QuerySnapshot) => void,
+  onError?: (e: FirestoreError) => void): Unsubscribe {
   let first = true;
   let synced = false;
   return onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
@@ -290,30 +299,33 @@ function lwListen(q, label, onSnap, onError) {
 
 /* groups seen by this device (any watcher), so a new word an admin writes
    into a group given to users is given to the same users (lwSetDoc) */
-const lwGroupsSeen = new Map();
+const lwGroupsSeen = new Map<string, Item>();
 let lwWriterIsAdmin = false;
-function lwRememberGroups(items) { items.forEach((g) => lwGroupsSeen.set(g.id, g)); }
+function lwRememberGroups(items: Item[]): void { items.forEach((g) => lwGroupsSeen.set(g.id, g)); }
 
 /* a live query of the docs of `name` given to this user; onItems([]) if it fails */
-function lwWatchMember(name, uid, lang, onItems) {
+function lwWatchMember(name: CollectionName, uid: string, lang: string | null | undefined, onItems: (items: Item[]) => void): Unsubscribe {
   const q = query(col(name), where('sharedWith', 'array-contains', uid), ...(lang ? [where('lang', '==', lang)] : []));
   return lwListen(q, name + ' (given to me)', (snap) => onItems(lwSnapItems(snap)), (e) => {
-    console.warn(name + ' given to this user: query failed (rules or index not deployed?)', e.code || e);
+    console.warn(name + ' given to this user: query failed (rules or index not deployed?)', lwErrCode(e));
     onItems([]);
   });
 }
 /* A one-off query, metered. */
-async function lwFetch(q, label) {
+async function lwFetch(q: Query, label: string): Promise<QuerySnapshot> {
   const snap = await getDocs(q);
   lwMeter(label, snap, true);
   return snap;
 }
 
-const lwSnapItems = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+/* the docs of a snapshot as items; T names what the caller expects to read
+   (the data comes from Firestore, so it is a promise, not a check) */
+const lwSnapItems = <T extends { id: string } = Item>(snap: QuerySnapshot): T[] =>
+  snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
 
 /* Subscribe to a collection, calling onChange(items) on every update.
    Returns an unsubscribe function. */
-function lwWatchCollection(name, onChange) {
+function lwWatchCollection(name: CollectionName, onChange: (items: Item[]) => void): Unsubscribe {
   return lwListen(col(name), name + ' (all)', (snap) => {
     const items = lwSnapItems(snap);
     if (name === LW_COLLECTIONS.groups) lwRememberGroups(items);
@@ -322,7 +334,7 @@ function lwWatchCollection(name, onChange) {
 }
 
 /* Subscribe to a collection scoped to the given user. Returns an unsubscribe function. */
-function lwWatchUserCollection(name, uid, onChange) {
+function lwWatchUserCollection(name: CollectionName, uid: string, onChange: (items: Item[]) => void): Unsubscribe {
   return lwListen(query(col(name), where('userId', '==', uid)), name, (snap) => onChange(lwSnapItems(snap)));
 }
 
@@ -334,12 +346,13 @@ function lwWatchUserCollection(name, uid, onChange) {
    With `lang`, both queries ask only for docs of that learning language, so the
    other language's words aren't read at all (every content doc carries `lang`;
    scripts/backfill-lang.mjs tagged the old ones). */
-function lwWatchUserAndSharedCollection(name, uid, onChange, isAdmin, lang) {
-  let own = null;
-  let shared = null;
+function lwWatchUserAndSharedCollection(name: CollectionName, uid: string, onChange: (items: Item[]) => void,
+  isAdmin?: boolean, lang?: string | null): Unsubscribe {
+  let own: Item[] | null = null;
+  let shared: Item[] | null = null;
   /* groups can also be given to particular users (sharedWith) */
   const members = name === LW_COLLECTIONS.groups;
-  let given = members ? null : [];
+  let given: Item[] | null = members ? null : [];
   if (members) lwWriterIsAdmin = !!isAdmin;
   const emit = () => {
     if (!own || !shared || !given) return;
@@ -373,10 +386,18 @@ function lwWatchUserAndSharedCollection(name, uid, onChange, isAdmin, lang) {
    and once per watcher a count() of shared words checks the cache, so an add
    or delete that missed the stamp (an old client, a script) still shows up. */
 
-const lwWordWatchers = new Set();
+/** what lwWatchWords returns; lwSetDoc/lwDeleteDoc patch every active one */
+interface WordWatcher {
+  syncGroups(list: Group[]): void;
+  put(word: Word): void;
+  remove(id: string): void;
+  find(id: string): Word | null;
+  stop(): void;
+}
+const lwWordWatchers = new Set<WordWatcher>();
 
 /* count() of this language's shared words; Firestore bills 1 read per 1000 counted */
-async function lwCountSharedWords(lang) {
+async function lwCountSharedWords(lang: string): Promise<number> {
   const n = (await getCountFromServer(query(col(LW_COLLECTIONS.words), where('shared', '==', true), where('lang', '==', lang)))).data().count;
   const s = lwReadStats['words (shared, count)'] || (lwReadStats['words (shared, count)'] = { snapshots: 0, fromCache: 0, serverDocs: 0, docs: 0 });
   s.snapshots++;
@@ -390,29 +411,29 @@ async function lwCountSharedWords(lang) {
    hundreds to the same doc (Firestore sustains about one write per second per
    doc). Writes from one device apply in order, so the stamp lands after the
    words. A group deleted meanwhile just fails its update, which is fine. */
-const lwTouchPending = new Set();
-let lwTouchTimer = null;
+const lwTouchPending = new Set<string>();
+let lwTouchTimer: ReturnType<typeof setTimeout> | undefined;
 /* groupId → when this device last stamped it: the stamp that comes back is our
    own edit, already in the cache, so watchers take it over without a re-read
    (if another admin edits the same group in those seconds, their change shows
    with the group's next stamp) */
-const lwOwnTouches = new Map();
+const lwOwnTouches = new Map<string, number>();
 const LW_OWN_TOUCH_MS = 15000;
-const lwOwnTouchRecent = (groupId) => Date.now() - (lwOwnTouches.get(groupId) || 0) < LW_OWN_TOUCH_MS;
-function lwTouchGroups(groupIds) {
-  groupIds.filter(Boolean).forEach((id) => lwTouchPending.add(id));
+const lwOwnTouchRecent = (groupId: string): boolean => Date.now() - (lwOwnTouches.get(groupId) || 0) < LW_OWN_TOUCH_MS;
+function lwTouchGroups(groupIds: (string | null | undefined)[]): void {
+  groupIds.forEach((id) => { if (id) lwTouchPending.add(id); });
   clearTimeout(lwTouchTimer);
   lwTouchTimer = setTimeout(() => {
     const ids = [...lwTouchPending];
     lwTouchPending.clear();
     ids.forEach((id) => lwOwnTouches.set(id, Date.now()));
     ids.forEach((id) => updateDoc(ref(LW_COLLECTIONS.groups, id), { updatedAt: serverTimestamp() })
-      .catch((e) => console.warn('Could not stamp group ' + id + ':', e.code || e)));
+      .catch((e) => console.warn('Could not stamp group ' + id + ':', lwErrCode(e))));
   }, 500);
 }
 
 /* the cached shared word with this id, from any active watcher */
-function lwKnownSharedWord(id) {
+function lwKnownSharedWord(id: string): Word | null {
   for (const w of lwWordWatchers) { const x = w.find(id); if (x) return x; }
   return null;
 }
@@ -420,19 +441,20 @@ function lwKnownSharedWord(id) {
 /* Watch the words of `lang` this user sees: own ones live, shared ones from the
    device cache. Call syncGroups(sharedGroups) whenever the shared groups (with
    updatedAt) change. onChange gets the merged list. Returns { syncGroups, stop }. */
-function lwWatchWords({ uid, isAdmin, lang }, onChange) {
+function lwWatchWords({ uid, isAdmin, lang }: { uid: string; isAdmin: boolean; lang: string },
+  onChange: (words: Word[]) => void): WordWatcher {
   const key = 'words:' + uid + ':' + lang;
-  let own = null;
-  let given = null; // words an admin gave this user (sharedWith), live
-  let cache = null;
-  let groups = null;
+  let own: Word[] | null = null;
+  let given: Word[] | null = null; // words an admin gave this user (sharedWith), live
+  let cache: SharedWordsCache | null = null;
+  let groups: { id: string; stamp: Stamp }[] | null = null;
   let stopped = false;
   let running = false;
   let rerun = false;
   let readAll = false;
   let checked = false;
-  let runTimer = null;
-  let checkTimer = null;
+  let runTimer: ReturnType<typeof setTimeout> | undefined;
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
 
   const emit = () => { if (own && given && cache) onChange(lwMergeWords(own, lwCachedWords(cache), uid, isAdmin, given)); };
   const store = () => lwCacheSet(key, cache);
@@ -440,10 +462,10 @@ function lwWatchWords({ uid, isAdmin, lang }, onChange) {
   const ownQuery = isAdmin
     ? query(col(LW_COLLECTIONS.words), where('userId', '==', uid), where('shared', '==', false), where('lang', '==', lang))
     : query(col(LW_COLLECTIONS.words), where('userId', '==', uid), where('lang', '==', lang));
-  const unsubOwn = lwListen(ownQuery, 'words (own)', (snap) => { own = lwSnapItems(snap); emit(); });
-  const unsubGiven = lwWatchMember(LW_COLLECTIONS.words, uid, lang, (items) => { given = items; emit(); });
+  const unsubOwn = lwListen(ownQuery, 'words (own)', (snap) => { own = lwSnapItems<Word>(snap); emit(); });
+  const unsubGiven = lwWatchMember(LW_COLLECTIONS.words, uid, lang, (items) => { given = items as Word[]; emit(); });
 
-  const schedule = (ms) => { clearTimeout(runTimer); runTimer = setTimeout(run, ms); };
+  const schedule = (ms: number) => { clearTimeout(runTimer); runTimer = setTimeout(run, ms); };
 
   /* re-read the groups that changed, then (once, when things have settled)
      compare the server count of shared words with the cache */
@@ -455,29 +477,30 @@ function lwWatchWords({ uid, isAdmin, lang }, onChange) {
     readAll = false;
     try {
       const plan = lwWordSyncPlan(groups, cache, full);
-      cache = lwWithoutGroups(cache, plan.drop);
-      const stampOf = Object.fromEntries(groups.map((g) => [g.id, g.stamp]));
+      const start: SharedWordsCache = cache; // TS: the narrowing doesn't reach the async callbacks below
+      cache = lwWithoutGroups(start, plan.drop);
+      const stampOf: Record<string, Stamp> = Object.fromEntries(groups.map((g) => [g.id, g.stamp]));
       const own = full ? { fetch: plan.fetch, cache } : lwAdoptOwnStamps(plan.fetch, cache, stampOf, lwOwnTouchRecent);
       const adopted = plan.fetch.length - own.fetch.length;
       cache = own.cache;
       await Promise.all(own.fetch.map(async (gid) => {
         const snap = await lwFetch(query(col(LW_COLLECTIONS.words), where('groupId', '==', gid), where('shared', '==', true)),
           'words (shared, by group)');
-        if (!stopped) cache = lwWithGroupWords(cache, gid, stampOf[gid], lwSnapItems(snap));
+        if (!stopped) cache = lwWithGroupWords(cache!, gid, stampOf[gid], lwSnapItems<Word>(snap));
       }));
       if (stopped) return;
       if (full) {
         /* after a full re-read the cache is as right as it can be: accept any
            remaining difference (shared words outside visible groups) */
         const n = await lwCountSharedWords(lang);
-        const offset = n - lwCachedWords(cache).length;
+        const offset = n - lwCachedWords(cache!).length;
         if (offset) console.warn('Shared ' + lang + ' words outside visible groups: ' + offset);
-        cache = { ...cache, countOffset: offset };
+        cache = { ...cache!, countOffset: offset };
       }
       if (plan.fetch.length || plan.drop.length || full || adopted) { store(); emit(); }
       if (!checked) { clearTimeout(checkTimer); checkTimer = setTimeout(check, 3000); }
     } catch (e) {
-      console.warn('Shared words sync failed (cached words stay):', e.code || e);
+      console.warn('Shared words sync failed (cached words stay):', lwErrCode(e));
     } finally {
       running = false;
       if (rerun && !stopped) { rerun = false; schedule(0); }
@@ -489,24 +512,24 @@ function lwWatchWords({ uid, isAdmin, lang }, onChange) {
     checked = true;
     try {
       const n = await lwCountSharedWords(lang);
-      if (!stopped && !lwWordsCountOk(n, cache)) {
+      if (!stopped && cache && !lwWordsCountOk(n, cache)) {
         console.warn('Shared ' + lang + ' words: ' + n + ' on the server, ' + lwCachedWords(cache).length + ' cached — reading them all again.');
         readAll = true;
         schedule(0);
       }
     } catch (e) {
-      console.warn('Shared words count failed:', e.code || e);
+      console.warn('Shared words count failed:', lwErrCode(e));
     }
   }
 
-  lwCacheGet(key).then((raw) => {
+  lwCacheGet(key).then((raw: unknown) => {
     if (stopped) return;
     cache = lwNormWordsCache(raw);
     emit();
     schedule(0);
   });
 
-  const watcher = {
+  const watcher: WordWatcher = {
     /* shared groups of this language, as App has them (with updatedAt) */
     syncGroups(list) {
       const first = !groups;
@@ -531,10 +554,11 @@ function lwWatchWords({ uid, isAdmin, lang }, onChange) {
 }
 
 /* Content collections whose docs belong to one learning language (`lang`). */
-const LW_LANG_COLLECTIONS = [LW_COLLECTIONS.groups, LW_COLLECTIONS.words, LW_COLLECTIONS.collocations, LW_COLLECTIONS.lessons, LW_COLLECTIONS.texts];
+const LW_LANG_COLLECTIONS: CollectionName[] = [LW_COLLECTIONS.groups, LW_COLLECTIONS.words, LW_COLLECTIONS.collocations, LW_COLLECTIONS.lessons, LW_COLLECTIONS.texts];
 
-function lwSetDoc(collectionName, item) {
-  const { id, ...data } = item;
+function lwSetDoc(collectionName: CollectionName, item: Item): Promise<void> {
+  const { id, ...rest } = item;
+  const data: DocumentData = rest;
   // Firestore rejects any field whose value is undefined. Strip such fields so
   // partially-populated items (e.g. legacy docs without userId/username) still save.
   Object.keys(data).forEach((k) => { if (data[k] === undefined) delete data[k]; });
@@ -560,12 +584,12 @@ function lwSetDoc(collectionName, item) {
     // a shared word stamps its group, and the group it left if it moved or went private
     const prev = lwKnownSharedWord(id);
     lwTouchGroups([data.shared ? data.groupId : null, prev && prev.groupId !== (data.shared ? data.groupId : null) ? prev.groupId : null]);
-    lwWordWatchers.forEach((w) => w.put({ id, ...data }));
+    lwWordWatchers.forEach((w) => w.put({ id, ...data } as Word));
   }
   return done;
 }
 
-function lwDeleteDoc(collectionName, id) {
+function lwDeleteDoc(collectionName: CollectionName, id: string): Promise<void> {
   if (collectionName === LW_COLLECTIONS.words) {
     const prev = lwKnownSharedWord(id);
     if (prev) lwTouchGroups([prev.groupId]);
@@ -577,7 +601,7 @@ function lwDeleteDoc(collectionName, id) {
 
 /* Delete all words belonging to a group (cascade). Pass the owner's userId for
    non-admin callers — the rules only allow listing docs the query provably owns. */
-async function lwDeleteWordsByGroup(groupId, userId) {
+async function lwDeleteWordsByGroup(groupId: string, userId?: string | null): Promise<void> {
   const q = userId
     ? query(col(LW_COLLECTIONS.words), where('groupId', '==', groupId), where('userId', '==', userId))
     : query(col(LW_COLLECTIONS.words), where('groupId', '==', groupId));
@@ -594,7 +618,7 @@ async function lwDeleteWordsByGroup(groupId, userId) {
 /* Daily activity is kept per learning language — XP, level, streak and practice
    time of one language don't count for another. English keeps the original id
    `${uid}_${date}`, other languages use `${uid}_${lang}_${date}`. */
-function lwActivityRef(uid, lang, date) {
+function lwActivityRef(uid: string, lang: string | null | undefined, date: string): DocumentReference {
   return ref(LW_COLLECTIONS.activity, uid + '_' + (lang && lang !== 'en' ? lang + '_' : '') + date);
 }
 
@@ -602,10 +626,11 @@ function lwActivityRef(uid, lang, date) {
    incremented (merge, so it works offline), and updatedAt (server time) so
    devices read only changed days (lwWatchActivity). The activity watcher shows
    the result at once. Returns [ref, data] for setDoc or a batch. */
-function lwActivityWrite(uid, lang, date, set, add) {
+function lwActivityWrite(uid: string, lang: string | null | undefined, date: string,
+  set: Record<string, unknown>, add: Record<string, number>): [DocumentReference, DocumentData] {
   const dayRef = lwActivityRef(uid, lang, date);
   const fields = { userId: uid, lang: lang || 'en', date, ...set };
-  const data = { ...fields, updatedAt: serverTimestamp() };
+  const data: DocumentData = { ...fields, updatedAt: serverTimestamp() };
   Object.entries(add).forEach(([k, v]) => { data[k] = increment(v); });
   lwSinceLocal(LW_COLLECTIONS.activity, (w) => w.bump(dayRef.id, fields, add));
   return [dayRef, data];
@@ -615,7 +640,18 @@ function lwActivityWrite(uid, lang, date, set, add) {
    day's activity counters. Uses merge + increment (no transaction), so it also
    works offline. `progress` is the full doc from lwNextProgress, or null for an
    answer that belongs to no word (grammar tests): then only activity is written. */
-function lwRecordAnswer({ uid, lang, progress, date, correct, xp, goalBonus, ms }) {
+interface AnswerWrite {
+  uid: string;
+  lang: string;
+  /** the word's next progress doc (lwNextProgress), or null for activity only */
+  progress: Progress | null;
+  date: string;
+  correct: boolean;
+  xp: number;
+  goalBonus?: number;
+  ms?: number;
+}
+function lwRecordAnswer({ uid, lang, progress, date, correct, xp, goalBonus, ms }: AnswerWrite): Promise<void> {
   const batch = writeBatch(lwDb);
   if (progress) {
     // updatedAt (server time) lets devices ask only for changed progress (lwWatchProgress)
@@ -630,13 +666,13 @@ function lwRecordAnswer({ uid, lang, progress, date, correct, xp, goalBonus, ms 
 }
 
 /* Add practice time without an answer (reading): bumps activity.ms only. */
-function lwAddPracticeTime(uid, lang, date, ms) {
+function lwAddPracticeTime(uid: string, lang: string, date: string, ms: number): Promise<void> {
   const [dayRef, day] = lwActivityWrite(uid, lang, date, {}, { ms });
   return setDoc(dayRef, day, { merge: true });
 }
 
 /* Delete this user's progress docs for the given words (e.g. after the words were deleted). */
-async function lwDeleteProgressForWords(uid, wordIds) {
+async function lwDeleteProgressForWords(uid: string, wordIds: string[]): Promise<void> {
   for (let i = 0; i < wordIds.length; i += 400) {
     const batch = writeBatch(lwDb);
     wordIds.slice(i, i + 400).forEach((id) => batch.delete(ref(LW_COLLECTIONS.progress, uid + '_' + id)));
@@ -654,20 +690,40 @@ async function lwDeleteProgressForWords(uid, wordIds) {
    a composite index (firestore.indexes.json); without one the watcher falls
    back to a plain listener on the whole query, so nothing breaks. */
 
-const lwSinceWatchers = new Set();
+/** what lwWatchSince returns; local writes reach the watchers of their collection.
+    T is the doc type of the query (put takes one such doc). */
+interface SinceWatcher<T extends object = DocumentData> {
+  collection: CollectionName;
+  put(id: string, doc: T): void;
+  bump(id: string, set: Record<string, unknown>, add: Record<string, number>): void;
+  remove(ids: string[]): void;
+  stop(): void;
+}
+interface SinceOptions {
+  /** IndexedDB key */
+  key: string;
+  /** the query */
+  base: Query;
+  /** for lwReadReport */
+  label: string;
+  /** where local writes come from */
+  collection: CollectionName;
+}
+const lwSinceWatchers = new Set<SinceWatcher<any>>(); // any: one set holds watchers of every doc type
 
 /* key: IndexedDB key; base: the query; label: for lwReadReport; collection:
    where local writes come from (lwSetDoc/lwDeleteDoc, lwRecordAnswer, lwActivityWrite).
    onChange(cache) gets the DeltaCache. Returns { put, remove, stop }. */
-function lwWatchSince({ key, base, label, collection: collectionName }, onChange) {
-  let cache = null;
+function lwWatchSince<T extends object = DocumentData>({ key, base, label, collection: collectionName }: SinceOptions,
+  onChange: (cache: DeltaCache) => void): SinceWatcher<T> {
+  let cache: DeltaCache | null = null;
   let stopped = false;
-  let unsub = () => {};
-  let checkTimer = null;
+  let unsub: Unsubscribe = () => {};
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
 
   const emit = () => { if (cache) onChange(cache); };
   const store = () => lwCacheSet(key, cache);
-  const meterCount = (n) => {
+  const meterCount = (n: number) => {
     const s = lwReadStats[label + ' (count)'] || (lwReadStats[label + ' (count)'] = { snapshots: 0, fromCache: 0, serverDocs: 0, docs: 0 });
     s.snapshots++;
     s.docs = n;
@@ -683,8 +739,8 @@ function lwWatchSince({ key, base, label, collection: collectionName }, onChange
   }
 
   /* the old way: one listener on the whole query */
-  function fallback(err) {
-    console.warn(label + ': the "changed since" query failed, listening to all of it instead.', (err && err.message) || err);
+  function fallback(err: unknown) {
+    console.warn(label + ': the "changed since" query failed, listening to all of it instead.', (err as { message?: unknown } | null)?.message || err);
     unsub();
     unsub = lwListen(base, label, (snap) => {
       cache = lwPutDeltaDocs(lwEmptyDeltaCache(Date.now()), lwSnapItems(snap));
@@ -693,22 +749,22 @@ function lwWatchSince({ key, base, label, collection: collectionName }, onChange
     });
   }
 
-  function listenSince() {
+  function listenSince(since: number) {
     let synced = false;
-    const changed = query(base, where('updatedAt', '>', Timestamp.fromMillis(cache.since)));
+    const changed = query(base, where('updatedAt', '>', Timestamp.fromMillis(since)));
     unsub = onSnapshot(changed, { includeMetadataChanges: true }, (snap) => {
       lwMeter(label + ' (changed)', snap, !synced && !snap.metadata.fromCache);
       if (!snap.metadata.fromCache) synced = true;
       const docs = snap.docChanges().filter((c) => c.type !== 'removed').map((c) => ({ id: c.doc.id, ...c.doc.data() }));
       if (!docs.length) return;
-      cache = lwPutDeltaDocs(cache, docs);
+      cache = lwPutDeltaDocs(cache!, docs);
       store();
       emit();
     }, (err) => {
       // no index yet: fall back to the full listener; other errors (quota,
       // offline) leave the cached docs in place
-      if (err && err.code === 'failed-precondition') fallback(err);
-      else console.warn(label + ' listener failed (cached docs stay):', (err && err.code) || err);
+      if (err.code === 'failed-precondition') fallback(err);
+      else console.warn(label + ' listener failed (cached docs stay):', err.code || err);
     });
   }
 
@@ -718,35 +774,35 @@ function lwWatchSince({ key, base, label, collection: collectionName }, onChange
     try {
       const n = (await getCountFromServer(base)).data().count;
       meterCount(n);
-      if (!stopped && !lwDeltaCountOk(n, cache)) {
+      if (!stopped && cache && !lwDeltaCountOk(n, cache)) {
         console.warn(label + ': ' + n + ' on the server, ' + Object.keys(cache.docs).length + ' cached — reading them all again.');
         await readAll();
       }
     } catch (e) {
-      console.warn(label + ' count failed:', e.code || e);
+      console.warn(label + ' count failed:', lwErrCode(e));
     }
   }
 
-  lwCacheGet(key).then(async (raw) => {
+  lwCacheGet(key).then(async (raw: unknown) => {
     if (stopped) return;
     cache = lwNormDeltaCache(raw);
     try {
       if (cache && !lwDeltaFullDue(cache, Date.now())) emit();
       else await readAll();
     } catch (e) {
-      console.warn(label + ' could not be read:', e.code || e);
+      console.warn(label + ' could not be read:', lwErrCode(e));
       fallback(e);
       return;
     }
-    if (stopped) return;
-    listenSince();
+    if (stopped || !cache) return;
+    listenSince(cache.since);
     checkTimer = setTimeout(check, 3000);
   });
 
-  const watcher = {
+  const watcher: SinceWatcher<T> = {
     collection: collectionName,
     /* this device's write: show it now */
-    put(id, doc) { if (cache) { cache = lwPutLocalDoc(cache, id, doc); store(); emit(); } },
+    put(id, doc) { if (cache) { cache = lwPutLocalDoc(cache, id, doc as Record<string, unknown>); store(); emit(); } },
     /* a merge + increment write (activity): `add` is added to the cached fields */
     bump(id, set, add) { if (cache) { cache = lwBumpLocalDoc(cache, id, set, add); store(); emit(); } },
     remove(ids) { if (cache) { cache = lwRemoveDeltaDocs(cache, ids); store(); emit(); } },
@@ -761,11 +817,14 @@ function lwWatchSince({ key, base, label, collection: collectionName }, onChange
   return watcher;
 }
 
-const lwSinceLocal = (collectionName, fn) => lwSinceWatchers.forEach((w) => { if (w.collection === collectionName) fn(w); });
+const lwSinceLocal = (collectionName: CollectionName, fn: (w: SinceWatcher<any>) => void) => lwSinceWatchers.forEach((w) => { if (w.collection === collectionName) fn(w); });
 
 /* The user's progress, as { wordId: doc }. Returns { stop }. */
-function lwWatchProgress(uid, onChange) {
-  return lwWatchSince({
+/* the cache holds plain docs; T names what the caller reads from them */
+const lwCachedAs = <T>(list: CachedDoc[]) => list as unknown as T[];
+
+function lwWatchProgress(uid: string, onChange: (progress: Record<string, Progress>) => void): SinceWatcher<Progress> {
+  return lwWatchSince<Progress>({
     key: 'progress:' + uid,
     base: query(col(LW_COLLECTIONS.progress), where('userId', '==', uid)),
     label: 'progress',
@@ -776,13 +835,13 @@ function lwWatchProgress(uid, onChange) {
 /* The user's daily activity docs (every language), as a list. Old docs without
    updatedAt are read once, when the cache is filled; a day gets a stamp on its
    next write. Returns an unsubscribe function. */
-function lwWatchActivity(uid, onChange) {
-  const w = lwWatchSince({
+function lwWatchActivity(uid: string, onChange: (days: Activity[]) => void): () => void {
+  const w = lwWatchSince<Activity>({
     key: 'activity:' + uid,
     base: query(col(LW_COLLECTIONS.activity), where('userId', '==', uid)),
     label: 'activity',
     collection: LW_COLLECTIONS.activity,
-  }, (cache) => onChange(lwDeltaList(cache)));
+  }, (cache) => onChange(lwCachedAs<Activity>(lwDeltaList(cache))));
   return () => w.stop();
 }
 
@@ -790,41 +849,41 @@ function lwWatchActivity(uid, onChange) {
 
 /* Admins see every lesson (drafts too); users only published ones — the
    query filter is what the rules require. With `lang`, only that language's lessons. */
-function lwWatchLessons(isAdmin, onChange, lang) {
+function lwWatchLessons(isAdmin: boolean, onChange: (lessons: Lesson[]) => void, lang?: string | null): () => void {
   const inLang = lang ? [where('lang', '==', lang)] : [];
   const q = isAdmin ? query(col(LW_COLLECTIONS.lessons), ...inLang)
     : query(col(LW_COLLECTIONS.lessons), where('published', '==', true), ...inLang);
   /* from the device cache plus lessons changed since (lwWatchSince); admins and
      users cache apart, since their queries differ (drafts) */
-  const w = lwWatchSince({
+  const w = lwWatchSince<Lesson>({
     key: 'lessons:' + (isAdmin ? 'all' : 'published') + ':' + (lang || 'any'),
     base: q,
     label: 'lessons',
     collection: LW_COLLECTIONS.lessons,
-  }, (cache) => onChange(lwDeltaList(cache)));
+  }, (cache) => onChange(lwCachedAs<Lesson>(lwDeltaList(cache))));
   return () => w.stop();
 }
 
 /* level test question bank of one language (shared content, admins write it) */
-function lwWatchLevelQuestions(lang, onChange) {
+function lwWatchLevelQuestions(lang: string | null | undefined, onChange: (questions: LevelQuestion[]) => void): Unsubscribe {
   return lwListen(query(col(LW_COLLECTIONS.levelQuestions), where('lang', '==', lang || 'en')),
-    'level_questions', (snap) => onChange(lwSnapItems(snap)));
+    'level_questions', (snap) => onChange(lwSnapItems<LevelQuestion>(snap)));
 }
 
 /* video clips of one language (shared content, admins write them) */
-function lwWatchClips(lang, onChange) {
+function lwWatchClips(lang: string | null | undefined, onChange: (clips: Clip[]) => void): Unsubscribe {
   return lwListen(query(col(LW_COLLECTIONS.clips), where('lang', '==', lang || 'en')),
-    'clips', (snap) => onChange(lwSnapItems(snap)));
+    'clips', (snap) => onChange(lwSnapItems<Clip>(snap)));
 }
 
 /* merge fields into this user's progress for a lesson */
-function lwSaveLessonProgress(uid, lessonId, fields) {
+function lwSaveLessonProgress(uid: string, lessonId: string, fields: Record<string, unknown>): Promise<void> {
   return setDoc(ref(LW_COLLECTIONS.lessonProgress, uid + '_' + lessonId),
     { ...fields, userId: uid, lessonId }, { merge: true });
 }
 
 /* XP bonus for a first lesson completion: activity only, no answer counted */
-function lwAddBonusXp(uid, lang, date, xp) {
+function lwAddBonusXp(uid: string, lang: string, date: string, xp: number): Promise<void> {
   const [dayRef, day] = lwActivityWrite(uid, lang, date, {}, { xp });
   return setDoc(dayRef, day, { merge: true });
 }
@@ -834,9 +893,12 @@ function lwAddBonusXp(uid, lang, date, xp) {
 /* Save a text: meta doc texts/{id} (no body, so lists stay light) plus one doc
    per chapter in texts/{id}/chapters/{n}. Chapters repeat userId/shared for the rules.
    A chapter may carry `exercises` (books from scripts/upload-book.mjs). */
-async function lwSaveText(meta, chapters) {
+/** a chapter as lwSaveText takes it: its title, paragraphs and optional exercises */
+interface ChapterInput { title?: string; paragraphs: string[]; exercises?: unknown }
+async function lwSaveText(meta: Item & Partial<Text>, chapters: ChapterInput[]): Promise<void> {
   const textRef = ref(LW_COLLECTIONS.texts, meta.id);
-  const { id, ...data } = meta;
+  const { id, ...rest } = meta;
+  const data: DocumentData = rest;
   if (!data.lang) data.lang = lwCurrentLang();
   for (let i = 0; i < chapters.length; i += 400) {
     const batch = writeBatch(lwDb);
@@ -851,7 +913,7 @@ async function lwSaveText(meta, chapters) {
   await setDoc(textRef, data); // meta last: the text shows up only once its chapters exist
 }
 
-async function lwDeleteText(id, chapterCount) {
+async function lwDeleteText(id: string, chapterCount: number): Promise<void> {
   const textRef = ref(LW_COLLECTIONS.texts, id);
   for (let i = 0; i < chapterCount; i += 400) {
     const batch = writeBatch(lwDb);
@@ -861,17 +923,17 @@ async function lwDeleteText(id, chapterCount) {
   await deleteDoc(textRef);
 }
 
-async function lwGetChapter(textId, n) {
+async function lwGetChapter(textId: string, n: number): Promise<DocumentData | null> {
   const d = await getDoc(ref(LW_COLLECTIONS.texts, textId, 'chapters', String(n)));
   return d.exists() ? d.data() : null;
 }
 
-function lwSaveReadingProgress(uid, textId, fields) {
+function lwSaveReadingProgress(uid: string, textId: string, fields: Record<string, unknown>): Promise<void> {
   return setDoc(ref(LW_COLLECTIONS.readingProgress, uid + '_' + textId),
     { ...fields, userId: uid, textId, updatedAt: Date.now() }, { merge: true });
 }
 
-function lwDeleteReadingProgress(uid, textId) {
+function lwDeleteReadingProgress(uid: string, textId: string): Promise<void> {
   return deleteDoc(ref(LW_COLLECTIONS.readingProgress, uid + '_' + textId));
 }
 
@@ -881,7 +943,7 @@ function lwDeleteReadingProgress(uid, textId) {
    {userId, username, lang, groupId, groupName, text, note, count, status:
    'pending'|'done'|'rejected', createdAt, updatedAt, added?, reply?}. */
 
-function lwSendWordRequest(fields) {
+function lwSendWordRequest(fields: Partial<WordRequest>): Promise<void> {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   return setDoc(ref(LW_COLLECTIONS.wordRequests, id), {
     ...fields, lang: fields.lang || lwCurrentLang(), status: 'pending',
@@ -891,42 +953,44 @@ function lwSendWordRequest(fields) {
 
 /* a user's own requests, or for an admin every request (all languages; the
    admin deletes processed ones). Every status; pending first, then newest first. */
-function lwWatchWordRequests({ uid, isAdmin }, onChange) {
+type WordRequestItem = WordRequest & { id: string };
+function lwWatchWordRequests({ uid, isAdmin }: { uid: string; isAdmin: boolean },
+  onChange: (requests: WordRequestItem[]) => void): Unsubscribe {
   const q = isAdmin
     ? col(LW_COLLECTIONS.wordRequests)
     : query(col(LW_COLLECTIONS.wordRequests), where('userId', '==', uid));
-  const ms = (t) => (t && t.toMillis ? t.toMillis() : Date.now());
-  const pendingFirst = (a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1);
+  const ms = (t: unknown) => { const x = t as { toMillis?: () => number } | null; return x && x.toMillis ? x.toMillis() : Date.now(); };
+  const pendingFirst = (a: WordRequestItem, b: WordRequestItem) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1);
   return lwListen(q, isAdmin ? 'word_requests (all)' : 'word_requests (own)', (snap) => {
-    onChange(lwSnapItems(snap).sort((a, b) => pendingFirst(a, b) || ms(b.createdAt) - ms(a.createdAt)));
+    onChange(lwSnapItems<WordRequestItem>(snap).sort((a, b) => pendingFirst(a, b) || ms(b.createdAt) - ms(a.createdAt)));
   }, (e) => { console.warn('word_requests: query failed (rules not deployed?)', e.code || e); onChange([]); });
 }
 
 /* admin: mark a request done or rejected */
-function lwUpdateWordRequest(id, fields) {
+function lwUpdateWordRequest(id: string, fields: Partial<WordRequest>): Promise<void> {
   return updateDoc(ref(LW_COLLECTIONS.wordRequests, id), { ...fields, updatedAt: serverTimestamp() });
 }
 
 /* the owner withdraws a request (or clears a finished one) */
-function lwDeleteWordRequest(id) {
+function lwDeleteWordRequest(id: string): Promise<void> {
   return deleteDoc(ref(LW_COLLECTIONS.wordRequests, id));
 }
 
 /* ---------------- Admin ---------------- */
 
 /* Fetch all users, plus a words/groups count per user, for the Admin screen. */
-async function lwAdminFetchUsers() {
+async function lwAdminFetchUsers(): Promise<(UserDoc & { groupCount: number; wordCount: number })[]> {
   const [usersSnap, groupsSnap, wordsSnap] = await Promise.all([
     lwFetch(col(LW_COLLECTIONS.users), 'users (admin)'),
     lwFetch(col(LW_COLLECTIONS.groups), 'groups (admin)'),
     lwFetch(col(LW_COLLECTIONS.words), 'words (admin)'),
   ]);
-  const groupCountByUser = {};
+  const groupCountByUser: Record<string, number> = {};
   groupsSnap.docs.forEach((d) => {
     const uid = d.data().userId;
     if (uid) groupCountByUser[uid] = (groupCountByUser[uid] || 0) + 1;
   });
-  const wordCountByUser = {};
+  const wordCountByUser: Record<string, number> = {};
   wordsSnap.docs.forEach((d) => {
     const uid = d.data().userId;
     if (uid) wordCountByUser[uid] = (wordCountByUser[uid] || 0) + 1;
@@ -936,10 +1000,10 @@ async function lwAdminFetchUsers() {
     ...d.data(),
     groupCount: groupCountByUser[d.id] || 0,
     wordCount: wordCountByUser[d.id] || 0,
-  }));
+  }) as UserDoc & { groupCount: number; wordCount: number });
 }
 
-function lwAdminSetRole(uid, role) {
+function lwAdminSetRole(uid: string, role: UserDoc['role']): Promise<void> {
   return updateDoc(ref(LW_COLLECTIONS.users, uid), { role });
 }
 
@@ -948,20 +1012,29 @@ function lwAdminSetRole(uid, role) {
    the group of every word touched, gets a new stamp, so devices that cache its
    shared words re-read them (a word that stopped being shared drops out).
    Written in batches of 400. */
-async function lwAdminSetMembers(changes) {
-  const stamp = new Set(changes.map((c) => (c.collection === LW_COLLECTIONS.groups ? c.id : c.groupId)).filter(Boolean));
+interface MemberChange {
+  collection: CollectionName;
+  id: string;
+  sharedWith: string[];
+  shared?: boolean;
+  /** a word's group, which gets a new stamp */
+  groupId?: string;
+}
+async function lwAdminSetMembers(changes: MemberChange[]): Promise<void> {
+  const stamp = new Set(changes.map((c) => (c.collection === LW_COLLECTIONS.groups ? c.id : c.groupId))
+    .filter((id): id is string => !!id));
   changes.filter((c) => c.collection === LW_COLLECTIONS.groups).forEach((c) => stamp.delete(c.id));
-  const writes = [
-    ...changes.map(({ collection, id, sharedWith, shared }) => {
-      const data = { sharedWith };
+  const writes: [DocumentReference, DocumentData][] = [
+    ...changes.map(({ collection, id, sharedWith, shared }): [DocumentReference, DocumentData] => {
+      const data: DocumentData = { sharedWith };
       if (shared !== undefined) data.shared = shared;
       if (collection === LW_COLLECTIONS.groups) {
         data.updatedAt = serverTimestamp();
-        if (lwGroupsSeen.has(id)) lwGroupsSeen.set(id, { ...lwGroupsSeen.get(id), ...data });
+        if (lwGroupsSeen.has(id)) lwGroupsSeen.set(id, { ...lwGroupsSeen.get(id)!, ...data });
       }
       return [ref(collection, id), data];
     }),
-    ...[...stamp].map((id) => [ref(LW_COLLECTIONS.groups, id), { updatedAt: serverTimestamp() }]),
+    ...[...stamp].map((id): [DocumentReference, DocumentData] => [ref(LW_COLLECTIONS.groups, id), { updatedAt: serverTimestamp() }]),
   ];
   for (let i = 0; i < writes.length; i += 400) {
     const batch = writeBatch(lwDb);
@@ -971,16 +1044,16 @@ async function lwAdminSetMembers(changes) {
 }
 
 /* Fetch every group and word across all users, for the Admin "all data" screen. */
-async function lwAdminFetchAllData() {
+async function lwAdminFetchAllData(): Promise<{ groups: Group[]; words: Word[] }> {
   const [groupsSnap, wordsSnap] = await Promise.all([
     lwFetch(col(LW_COLLECTIONS.groups), 'groups (admin all data)'),
     lwFetch(col(LW_COLLECTIONS.words), 'words (admin all data)'),
   ]);
-  const groups = lwSnapItems(groupsSnap);
+  const groups = lwSnapItems<Group>(groupsSnap);
   lwRememberGroups(groups);
   return {
     groups,
-    words: lwSnapItems(wordsSnap),
+    words: lwSnapItems<Word>(wordsSnap),
   };
 }
 

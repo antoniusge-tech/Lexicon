@@ -1,7 +1,7 @@
 /* level-admin.jsx — level test question bank editor (admins). */
 
 import { useState } from 'react';
-import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.js';
+import { LW_COLLECTIONS, lwDeleteDoc, lwSetDoc } from '../firebase.ts';
 import { lwUid } from '../storage.js';
 import { lwLangInfo } from '../lang.js';
 import { LW_CEFR_ALL, LW_CEFR_NAMES, LW_LEVEL_TEST_MIN_BANK, lwLevelIndex } from '../progress.ts';

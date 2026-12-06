@@ -3,7 +3,7 @@
 import React from 'react';
 import {
   lwCreateProfile, lwLogin, lwLogout, lwRegister, lwResetPassword, lwSignInWithGoogle,
-} from './firebase.js';
+} from './firebase.ts';
 import { Ic } from './components/icons.jsx';
 
 function lwAuthErrorMessage(err) {

@@ -1,6 +1,6 @@
 /* deltasync.ts — a device cache of a Firestore query whose docs carry
    `updatedAt` (server time): the user's progress, daily activity and the grammar
-   lessons (pure, no Firestore, no React; lwWatchSince in firebase.js reads and writes).
+   lessons (pure, no Firestore, no React; lwWatchSince in firebase.ts reads and writes).
 
    A fresh listener bills every doc of its query on each page load. Instead the
    device keeps the docs in IndexedDB with the latest updatedAt it has seen and

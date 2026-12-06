@@ -1,6 +1,6 @@
 /* types.ts — shapes of the Firestore docs and of the app's in-memory data.
    Types only (no runtime code). A doc read from Firestore also carries its `id`.
-   Collection names are LW_COLLECTIONS in firebase.js; the rules are firestore.rules. */
+   Collection names are LW_COLLECTIONS in firebase.ts; the rules are firestore.rules. */
 
 /* ---------------- Common ---------------- */
 
@@ -142,6 +142,9 @@ export interface Progress {
   lastMode?: AnswerMode | string;
   /** legacy Leitner box (0..5) on docs written before FSRS; dropped on the next answer */
   box?: number;
+  /** server time of the last write (lwRecordAnswer), so devices read only changed
+      progress (lwWatchSince); ms once cached on the device, absent on old docs */
+  updatedAt?: unknown;
 }
 
 /** activity/{uid}_{date} (English) or activity/{uid}_{lang}_{date}. */
@@ -155,6 +158,8 @@ export interface Activity {
   goalMet?: boolean;
   /** practice time */
   ms?: number;
+  /** server time of the last write (lwActivityWrite); ms once cached, absent on old days */
+  updatedAt?: unknown;
 }
 
 /* ---------------- reading ---------------- */
@@ -240,6 +245,9 @@ export interface Lesson {
   examples?: unknown[];
   /** exactly LW_LESSON_TASKS (10) tasks */
   quiz?: LessonTask[];
+  /** server time of the last save (lwSetDoc, or lwServerTime() in console scripts);
+      lessons saved before may hold a plain ms number, which is kept but never queried */
+  updatedAt?: unknown;
 }
 
 /** lesson_progress/{uid}_{lessonId} */

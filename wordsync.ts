@@ -1,5 +1,5 @@
 /* wordsync.ts — the device cache of shared words, kept fresh by group stamps
-   (pure, no Firestore, no React; firebase.js does the reading and writing).
+   (pure, no Firestore, no React; firebase.ts does the reading and writing).
 
    Shared words are the same for every user and change only when an admin edits
    them, but a fresh Firestore listener bills every one of them on each page

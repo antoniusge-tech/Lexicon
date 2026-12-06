@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   LW_COLLECTIONS, lwAdminFetchAllData, lwAdminFetchUsers, lwAdminSetMembers, lwAdminSetRole, lwDeleteDoc,
   lwDeleteWordsByGroup, lwSetDoc,
-} from '../firebase.js';
+} from '../firebase.ts';
 import { lwDocLang, lwLangInfo } from '../lang.js';
 import { Ic } from '../components/icons.jsx';
 import { Modal } from '../components/ui.jsx';

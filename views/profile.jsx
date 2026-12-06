@@ -1,7 +1,7 @@
 /* profile.jsx — Profile: stats, badges, settings, account. */
 
 import { useState, useRef } from 'react';
-import { lwDeleteAccount, lwLinkGoogle, lwUnlinkGoogle } from '../firebase.js';
+import { lwDeleteAccount, lwLinkGoogle, lwUnlinkGoogle } from '../firebase.ts';
 import { LW_KEYS } from '../storage.js';
 import { LW_LANGUAGES, lwCefrField, lwLangField, lwLangInfo } from '../lang.js';
 import { lwHasGeminiKey } from '../ai.js';

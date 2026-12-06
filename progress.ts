@@ -1,5 +1,5 @@
 /* progress.ts — pure FSRS / streak / XP logic (no Firestore, no React).
-   Storage lives in firebase.js (lwRecordAnswer); App wires the two together. */
+   Storage lives in firebase.ts (lwRecordAnswer); App wires the two together. */
 
 import type {
   Activity, AnswerMode, CefrLevel, Collocation, LevelQuestion, Lesson, LessonProgress, LessonSrs, LocalDate,
