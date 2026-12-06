@@ -379,6 +379,38 @@ function lwLastDays(activityByDate: ActivityByDate, now: Ms, n: number): DaySumm
   return out;
 }
 
+/* ---------------- Measured retention ----------------
+   How many due reviews the user actually recalls, to compare with srs.retention.
+   An answer counts when the word was studied before (FSRS stability or a legacy
+   box), was due, and was last reviewed on an earlier study day: a relearn after
+   Again on the same day tests nothing. Choice (recognition), Forms and grammar
+   don't count. Counted answers add activity.retAnswers/retCorrect. */
+const LW_RETENTION_EXCLUDED_MODES = new Set(['choice', 'forms', 'lesson']);
+const LW_RETENTION_MIN_ANSWERS = 50; // fewer: "Collecting data"
+const LW_RETENTION_DAYS = 30;
+function lwCountsForRetention(prev: Progress | null | undefined, mode: AnswerMode | string, now: Ms): boolean {
+  if (!prev || LW_RETENTION_EXCLUDED_MODES.has(mode)) return false;
+  if (!prev.stability && prev.box == null) return false;
+  if (!(prev.due <= now)) return false;
+  return lwSrsDay(lwCardMemory(prev).last) < lwSrsDay(now);
+}
+
+/* counted answers of the last `days` calendar days (today included);
+   rate is null with no answers */
+interface RetentionStats { answers: number; correct: number; rate: number | null }
+function lwRetentionStats(activityByDate: ActivityByDate, days: number, now: Ms): RetentionStats {
+  let answers = 0;
+  let correct = 0;
+  const d = new Date(now);
+  for (let i = 0; i < days; i++) {
+    const a: Partial<Activity> = activityByDate[lwLocalDate(d.getTime())] || {};
+    answers += a.retAnswers || 0;
+    correct += a.retCorrect || 0;
+    d.setDate(d.getDate() - 1);
+  }
+  return { answers, correct, rate: answers ? correct / answers : null };
+}
+
 function lwTotalMs(activityByDate: ActivityByDate): number {
   return Object.values(activityByDate).reduce((sum, a) => sum + (a.ms || 0), 0);
 }
@@ -688,7 +720,8 @@ export {
   lwBadgeStates, LW_LESSON_TASKS, LW_XP_LESSON_BONUS, lwLessonTopics, lwLessonStatus,
   lwCheckFill, lwCollocLive, lwCollocPlayable, lwCollocPick, lwCollocRoundPhrases,
   LW_GOAL_OPTIONS, LW_CEFR_ALL, lwPracticeMs, lwStatusCounts, lwLastDays, lwTotalMs,
-  lwFormatDuration, LW_RELEARN_MS, LW_MASTERED_DAYS, LW_SRS_DEFAULTS,
+  lwFormatDuration, LW_RETENTION_MIN_ANSWERS, LW_RETENTION_DAYS, lwCountsForRetention, lwRetentionStats,
+  LW_RELEARN_MS, LW_MASTERED_DAYS, LW_SRS_DEFAULTS,
   LW_RETENTION_OPTIONS, LW_SESSION_OPTIONS, LW_BACKGROUND_OPTIONS, lwSrsSettings,
   lwSetSrsSettings, lwRetrievability, lwWordMastery, lwReviewQueue, lwGroupPaused,
   LW_DEFAULT_DAILY_GOAL, LW_XP_CORRECT, LW_XP_WRONG, LW_XP_GOAL_BONUS, lwNextProgress,

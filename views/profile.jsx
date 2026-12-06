@@ -7,7 +7,7 @@ import { LW_LANGUAGES, lwCefrField, lwLangField, lwLangInfo } from '../lang.js';
 import { lwHasGeminiKey } from '../ai.js';
 import { lwFileToPhoto } from '../photo.js';
 import {
-  LW_BACKGROUND_OPTIONS, LW_CEFR_ALL, LW_GOAL_OPTIONS, LW_RETENTION_OPTIONS,
+  LW_BACKGROUND_OPTIONS, LW_CEFR_ALL, LW_GOAL_OPTIONS, LW_RETENTION_DAYS, LW_RETENTION_MIN_ANSWERS, LW_RETENTION_OPTIONS,
   LW_SESSION_OPTIONS, LW_XP_GOAL_BONUS, lwFormatDuration,
 } from '../progress.ts';
 import { Ic } from '../components/icons.jsx';
@@ -124,6 +124,35 @@ const LW_STATUS_META = [
   { id: 'review', label: 'To review' },
   { id: 'mastered', label: 'Mastered' },
 ];
+
+/* Measured retention of the current language (lwRetentionStats): due reviews
+   recalled in the last 30 days, compared with the target (users.srs.retention). */
+function RetentionRow({ stats, target }) {
+  const { answers = 0, rate = null } = stats || {};
+  const ready = answers >= LW_RETENTION_MIN_ANSWERS && rate != null;
+  const pct = ready ? Math.round(rate * 100) : 0;
+  const goal = Math.round(target * 100);
+  const hint = !ready ? null
+    : pct < goal - 5 ? 'Your reviews are spaced too far apart — consider a lower target or shorter sessions.'
+    : pct > goal + 5 ? 'You could space reviews further — consider a lower target.'
+    : null;
+  return (
+    <div className="setting-row">
+      <span className="setting-label" title="Share of due reviews you recalled. Only words last reviewed on an earlier day count; Choice, Forms and grammar don't.">
+        <Ic.DoubleCheck />
+        <span className="setting-stack">
+          <span>{'Retention, last ' + LW_RETENTION_DAYS + ' days'}</span>
+          <span className="setting-sub">
+            {ready
+              ? pct + '% · target ' + goal + '% · ' + answers + (answers === 1 ? ' review' : ' reviews')
+              : 'Collecting data (' + answers + ' of ' + LW_RETENTION_MIN_ANSWERS + ')'}
+          </span>
+          {hint && <span className="setting-sub">{hint}</span>}
+        </span>
+      </span>
+    </div>
+  );
+}
 
 function ProfileView({ user, stats, badges, updateProfile, authInfo, refreshAuthInfo, pushToast, goLearn, goLevelTest, srs,
   theme, onToggleTheme, direction, setDirection, lang, langs, setLang, removeLang, onGeminiKey, onLogout, onDeleteAccount }) {
@@ -331,6 +360,7 @@ function ProfileView({ user, stats, badges, updateProfile, authInfo, refreshAuth
             ))}
           </div>
         </div>
+        <RetentionRow stats={stats.retention} target={srs.retention} />
         <div className="setting-row setting-row-wrap">
           <span className="setting-label"><Ic.Repeat /> Review session</span>
           <div className="seg">

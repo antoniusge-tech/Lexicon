@@ -17,10 +17,10 @@ import {
 } from './lang.js';
 import { LW_READING_BATCH, lwAiFillWords, lwAiGenerateBatch } from './ai.js';
 import {
-  LW_DEFAULT_DAILY_GOAL, LW_HARD_GROUP, LW_LESSON_TASKS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
+  LW_DEFAULT_DAILY_GOAL, LW_HARD_GROUP, LW_LESSON_TASKS, LW_RETENTION_DAYS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
   LW_XP_LESSON_BONUS, LW_XP_WRONG, lwBadgeMetrics, lwBadgeStates, lwGroupPaused,
   lwLastDays, lwLessonReviewQueue, lwLevel, lwLocalDate, lwNextLessonSrs, lwNextProgress, lwPracticeMs, lwReviewQueue,
-  lwSetSrsSettings, lwSrsSettings, lwStatusCounts, lwStreak, lwTotalMs, lwTotalXp,
+  lwCountsForRetention, lwRetentionStats, lwSetSrsSettings, lwSrsSettings, lwStatusCounts, lwStreak, lwTotalMs, lwTotalXp,
 } from './progress.ts';
 import { lwWordCount, lwWordsIndex } from './reading.ts';
 import { lwFormsDeck, lwFormsToText, lwHasForms } from './forms.ts';
@@ -467,10 +467,12 @@ function App() {
     const answersBefore = Math.max(today.answers || 0, sent.answers);
     const goalBonus = !today.goalMet && !sent.goalMet && answersBefore + 1 >= dailyGoal ? LW_XP_GOAL_BONUS : 0;
     sentToday.current = { date, lang, answers: answersBefore + 1, goalMet: sent.goalMet || !!goalBonus || !!today.goalMet };
+    const prev = wordId ? progress[wordId] || null : null;
     lwRecordAnswer({
       uid: authUser.uid,
       lang,
-      progress: wordId ? lwNextProgress(progress[wordId] || null, wordId, known, mode, t, opts) : null, // null: a grammar test answer
+      progress: wordId ? lwNextProgress(prev, wordId, known, mode, t, opts) : null, // null: a grammar test answer
+      retention: lwCountsForRetention(prev, mode, t),
       date,
       correct: known,
       xp: known ? LW_XP_CORRECT : LW_XP_WRONG,
@@ -614,6 +616,7 @@ function App() {
       statusCounts,
       totalMs: lwTotalMs(activity),
       week: lwLastDays(activity, now, 7),
+      retention: lwRetentionStats(activity, LW_RETENTION_DAYS, now),
     };
   }, [activity, progress, scopedWords, now, dailyGoal, reviewPlan, srs, selected, hardIds, lang, grammarPlan]);
 

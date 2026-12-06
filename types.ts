@@ -158,6 +158,9 @@ export interface Activity {
   goalMet?: boolean;
   /** practice time */
   ms?: number;
+  /** answers on due words last reviewed on an earlier study day (lwCountsForRetention), and how many were right */
+  retAnswers?: number;
+  retCorrect?: number;
   /** server time of the last write (lwActivityWrite); ms once cached, absent on old days */
   updatedAt?: unknown;
 }

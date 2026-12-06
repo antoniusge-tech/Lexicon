@@ -650,8 +650,10 @@ interface AnswerWrite {
   xp: number;
   goalBonus?: number;
   ms?: number;
+  /** the answer measures retention (lwCountsForRetention): bumps retAnswers/retCorrect */
+  retention?: boolean;
 }
-function lwRecordAnswer({ uid, lang, progress, date, correct, xp, goalBonus, ms }: AnswerWrite): Promise<void> {
+function lwRecordAnswer({ uid, lang, progress, date, correct, xp, goalBonus, ms, retention }: AnswerWrite): Promise<void> {
   const batch = writeBatch(lwDb);
   if (progress) {
     // updatedAt (server time) lets devices ask only for changed progress (lwWatchProgress)
@@ -660,7 +662,8 @@ function lwRecordAnswer({ uid, lang, progress, date, correct, xp, goalBonus, ms 
     lwSinceLocal(LW_COLLECTIONS.progress, (w) => w.put(id, { ...progress, userId: uid }));
   }
   const [dayRef, day] = lwActivityWrite(uid, lang, date, goalBonus ? { goalMet: true } : {},
-    { answers: 1, correct: correct ? 1 : 0, xp: xp + (goalBonus || 0), ms: ms || 0 });
+    { answers: 1, correct: correct ? 1 : 0, xp: xp + (goalBonus || 0), ms: ms || 0,
+      ...(retention ? { retAnswers: 1, retCorrect: correct ? 1 : 0 } : {}) });
   batch.set(dayRef, day, { merge: true });
   return batch.commit();
 }

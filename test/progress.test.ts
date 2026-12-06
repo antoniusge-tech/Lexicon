@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  LW_RELEARN_MS, LW_SRS_DEFAULTS, lwBestStreak, lwCheckFill, lwCollocPick, lwCollocRoundPhrases,
+  LW_RELEARN_MS, LW_SRS_DEFAULTS, lwBestStreak, lwCheckFill, lwCountsForRetention, lwRetentionStats, lwCollocPick, lwCollocRoundPhrases,
   lwFormatDuration, lwFormatInterval, lwGroupPaused, lwLessonStatus, lwLessonTopics, lwLevel,
   lwLessonReviewGrade, lwLessonReviewQueue, lwNextLessonSrs,
   lwLevelTestResult, lwLocalDate, lwNextProgress, lwPracticeMs, lwRetrievability, lwReviewQueue,
@@ -220,6 +220,43 @@ describe('streak, XP, time', () => {
     expect(lwFormatDuration(12 * MIN)).toBe('12m');
     expect(lwFormatDuration(95 * MIN)).toBe('1h 35m');
     expect(lwFormatDuration(120 * MIN)).toBe('2h');
+  });
+});
+
+describe('measured retention', () => {
+  it('counts a due word last reviewed on an earlier study day', () => {
+    const [p] = play([[0, 0, true]]); // due in a day or more
+    expect(lwCountsForRetention(p, 'review', p.due)).toBe(true);
+    expect(lwCountsForRetention(p, 'cards', p.due + DAY)).toBe(true);
+  });
+
+  it('skips new, not yet due and same-day relearn answers', () => {
+    const [p, again] = play([[0, 0, true], [5, 0, false]]);
+    expect(lwCountsForRetention(null, 'review', T0)).toBe(false);
+    expect(lwCountsForRetention(p, 'review', p.due - 1)).toBe(false);
+    // Again: due in 10 min on the same study day
+    expect(lwCountsForRetention(again, 'review', again.due)).toBe(false);
+    expect(lwCountsForRetention(again, 'review', again.due + DAY)).toBe(true);
+  });
+
+  it('skips Choice, Forms and grammar', () => {
+    const [p] = play([[0, 0, true]]);
+    ['choice', 'forms', 'lesson'].forEach((m) => expect(lwCountsForRetention(p, m, p.due + DAY)).toBe(false));
+    ['study', 'fill', 'colloc', 'reading', 'video'].forEach((m) => expect(lwCountsForRetention(p, m, p.due + DAY)).toBe(true));
+  });
+
+  it('counts legacy Leitner docs by lastSeen', () => {
+    const legacy = { wordId: 'w', box: 2, due: T0, lastSeen: T0 - 3 * DAY, reps: 3, lapses: 0 };
+    expect(lwCountsForRetention(legacy, 'review', T0)).toBe(true);
+    expect(lwCountsForRetention({ wordId: 'w', due: T0, reps: 0, lapses: 0 }, 'review', T0)).toBe(false);
+  });
+
+  it('sums the last N days of activity', () => {
+    const now = Date.UTC(2026, 0, 31, 12);
+    const day = (d: number, retAnswers: number, retCorrect: number) => [lwLocalDate(Date.UTC(2026, 0, d, 12)), { retAnswers, retCorrect }];
+    const activity = Object.fromEntries([day(31, 10, 9), day(2, 10, 5), day(1, 100, 0)]);
+    expect(lwRetentionStats(activity, 30, now)).toEqual({ answers: 20, correct: 14, rate: 0.7 });
+    expect(lwRetentionStats({}, 30, now)).toEqual({ answers: 0, correct: 0, rate: null });
   });
 });
 
