@@ -60,7 +60,7 @@ function ImportView({ groups, words, uid, importState, setImportState, startAiFi
   };
 
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const rows = lines.map(lwParseImportLine);
+  const rows = lines.map((l) => lwParseImportLine(l)); // not point-free: map would pass the index as `lang`
 
   // Дубли: слово уже есть в текущем языке (в любой группе) или повторяется в списке.
   // Считаются слова, которые видит владелец выбранной группы: его собственные и общие.
