@@ -5,6 +5,7 @@ const LW_KEYS = {
   selected: 'lw_selected_groups_v1',
   direction: 'lw_study_direction_v1',
   studySession: 'lw_study_session_v1',
+  listenSession: 'lw_listen_session_v1',
   geminiKey: 'lw_gemini_key_v1', // личный API-ключ Gemini пользователя (только его устройство)
   nav: 'lw_nav_v1', // {tab, learnMode} — last screen and Learn sub-mode
   library: 'lw_library_v1', // {view, status, groupId, sort} — Library filters

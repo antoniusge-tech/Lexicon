@@ -76,7 +76,8 @@ html[data-theme="dark"] .lt-level { color: var(--on-primary); }
 .video-admin { display: flex; justify-content: center; margin-top: 4px; }
 .video-empty { margin: 20px auto; }
 .wcard-clip { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 3px 9px; border: 0; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-.wcard-clip + .card-speak { margin-left: 0; }
+.wcard-hard { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 3px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.wcard-clip + .wcard-hard, .wcard-hard + .card-speak, .wcard-clip + .card-speak { margin-left: 0; }
 .clip-modal { display: flex; flex-direction: column; gap: 10px; }
 .clip-form .yt { box-shadow: none; }
 .clip-times .lf-row .input { min-width: 0; }
@@ -87,4 +88,9 @@ html[data-theme="dark"] .lt-level { color: var(--on-primary); }
   .mode-pills::-webkit-scrollbar { display: none; }
   .mode-pill { flex: 0 0 auto; padding: 9px 12px; }
 }
-@media (min-width: 421px) { .mode-pills { grid-template-columns: repeat(6, 1fr); } }
+/* up to 8 modes: two rows while the column is narrow, then one row wider than the column */
+@media (min-width: 421px) {
+  .mode-pills { display: flex; flex-wrap: wrap; border-radius: 22px; }
+  .mode-pill { flex: 1 0 auto; padding: 9px 12px; }
+}
+@media (min-width: 760px) { .mode-pills { flex-wrap: nowrap; align-self: center; width: max-content; min-width: 100%; } }

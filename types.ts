@@ -123,7 +123,7 @@ export interface Word extends Owned {
 /* ---------------- progress (FSRS), activity ---------------- */
 
 /** How an answer was given; 'choice' grades Hard, a fast 'fill' Easy (lwAnswerGrade). */
-export type AnswerMode = 'study' | 'cards' | 'review' | 'choice' | 'fill' | 'forms' | 'colloc' | 'lesson' | 'reading' | 'video';
+export type AnswerMode = 'study' | 'cards' | 'listening' | 'review' | 'choice' | 'fill' | 'forms' | 'colloc' | 'lesson' | 'reading' | 'video';
 
 /** progress/{uid}_{wordId}: the user's memory state for one word. A word's forms
     (Learn → Forms) have their own doc, with wordId = `<word id>~forms` (lwFormsId). */

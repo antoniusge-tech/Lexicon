@@ -18,10 +18,12 @@ function PhotoFill({ word, hue }) {
   );
 }
 
-/* ---------------- Flashcard ---------------- */
+/* ---------------- Flashcard ----------------
+   listening (Learn → Listening): the front has a big speaker instead of the word,
+   whatever the direction, and the lightbulb says the example instead of showing it. */
 const SWIPE_THRESHOLD = 100;
 
-function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupClick, direction = 'en-ru' }) {
+function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupClick, direction = 'en-ru', listening = false }) {
   const [drag, setDrag] = React.useState(null); // {startX, startY, dx, dy} or null
   const [flyDir, setFlyDir] = React.useState(null); // 'known' | 'unknown' | null
   const [showExample, setShowExample] = React.useState(false);
@@ -34,8 +36,19 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
     setShowExample(false);
   }, [entry && entry.id]);
 
+  /* the next card (or leaving the screen) cuts off the previous one's sound */
+  React.useEffect(() => {
+    if (!listening || !('speechSynthesis' in window)) return undefined;
+    return () => window.speechSynthesis.cancel();
+  }, [listening, entry && entry.id]);
+
   if (!entry) return null;
   const hue = group ? group.color : '#005da7';
+
+  const bulb = (
+    <ExampleBulb example={entry.example} spoken={listening}
+      onShow={() => (listening ? lwSpeak(entry.example) : setShowExample(true))} />
+  );
 
   const groupTag = group ? (
     onGroupClick ? (
@@ -121,7 +134,7 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
   return (
     <div className={'card-scene' + (flipped ? ' is-flipped' : '') + (showExample ? ' is-example' : '') + swipeClass} style={style}
       onClick={onClick} role="button" tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter') onFlip(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onFlip(); /* not from a button on the card */ }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove}
       onPointerUp={onPointerUp} onPointerCancel={onPointerLeave} onPointerLeave={onPointerLeave}>
       {swipeClass === ' swipe-known' && <div className="swipe-stamp" style={{ opacity: swipeStrength }}>Know</div>}
@@ -137,7 +150,7 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
         </div>
       )}
       <div className="card-inner">
-        {direction === 'ru-en' ? (
+        {direction === 'ru-en' && !listening ? (
           <>
             {/* FRONT: translation */}
             <div className="card-face card-front">
@@ -150,7 +163,7 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
                 <div className="card-word">{entry.tr}</div>
               </div>
               {groupTag}
-              <ExampleBulb example={entry.example} onShow={() => setShowExample(true)} />
+              {bulb}
             </div>
             {/* BACK: English word */}
             <div className="card-face card-back" style={{ '--hue': hue }}>
@@ -164,7 +177,7 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
               <CardForms entry={entry} />
               {groupTag}
               <SpeakButton word={entry.word} />
-              <ExampleBulb example={entry.example} onShow={() => setShowExample(true)} />
+              {bulb}
             </div>
           </>
         ) : (
@@ -177,12 +190,16 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
                 </div>
               )}
               <div className="card-body">
-                <div className="card-word">{entry.word}</div>
-                <div className="card-ipa">{entry.ipa}</div>
+                {listening ? <ListenButton word={entry.word} /> : (
+                  <>
+                    <div className="card-word">{entry.word}</div>
+                    <div className="card-ipa">{entry.ipa}</div>
+                  </>
+                )}
               </div>
               {groupTag}
-              <SpeakButton word={entry.word} />
-              <ExampleBulb example={entry.example} onShow={() => setShowExample(true)} />
+              {!listening && <SpeakButton word={entry.word} />}
+              {bulb}
             </div>
             {/* BACK: translation */}
             <div className="card-face card-back" style={{ '--hue': hue }}>
@@ -193,7 +210,8 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
               <div className="back-word">{entry.word} <span className="back-ipa">{entry.ipa}</span></div>
               <CardForms entry={entry} />
               {groupTag}
-              <ExampleBulb example={entry.example} onShow={() => setShowExample(true)} />
+              {listening && <SpeakButton word={entry.word} />}
+              {bulb}
             </div>
           </>
         )}
@@ -229,12 +247,31 @@ function SpeakButton({ word }) {
   );
 }
 
+/* the big speaker of a Listening card. It sits where swipes start, so a drag
+   passes through to the card and only a tap plays the word. */
+function ListenButton({ word }) {
+  const downRef = React.useRef(null);
+  return (
+    <button type="button" className="card-listen" aria-label="Play the word"
+      onPointerDown={(e) => { downRef.current = { x: e.clientX, y: e.clientY }; }}
+      onClick={(e) => {
+        e.stopPropagation();
+        const d = downRef.current;
+        downRef.current = null; // a keyboard click has no pointerdown
+        if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return;
+        lwSpeak(word);
+      }}>
+      <Ic.Speaker width="64" height="64" />
+    </button>
+  );
+}
+
 /* ---------------- Example "lightbulb" toggle ---------------- */
-function ExampleBulb({ example, onShow }) {
+function ExampleBulb({ example, onShow, spoken }) {
   const has = !!(example && example.trim());
   return (
     <button type="button" className={'card-bulb' + (has ? ' card-bulb-on' : '')}
-      disabled={!has} aria-label="Show example sentence"
+      disabled={!has} aria-label={spoken ? 'Play example sentence' : 'Show example sentence'}
       onClick={(e) => { e.stopPropagation(); if (has) onShow(); }}
       onPointerDown={(e) => e.stopPropagation()}>
       <Ic.Bulb />

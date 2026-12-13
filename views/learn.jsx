@@ -1,13 +1,13 @@
-/* learn.jsx — Learn: Cards (StudyView), Review, Choice and Fill, inside LearnView. */
+/* learn.jsx — Learn: Cards and Listening (StudyView), Review, Choice and Fill, inside LearnView. */
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { LW_KEYS, lwLoad, lwSave } from '../storage.js';
-import { lwFormatInterval, lwInSelection, lwIsHardWord, lwSessionAnswer } from '../progress.ts';
+import { LW_HARD_GROUP, lwFormatInterval, lwInSelection, lwIsHardWord, lwMergeSession, lwSessionAnswer } from '../progress.ts';
 import { FillCard, Flashcard, SpeakButton } from '../components/cards.jsx';
 import { Ic } from '../components/icons.jsx';
 import { lwBlankSentence } from '../words.ts';
 import { LW_LEARN_MODES } from '../nav.ts';
-import { AnswerButtons, KeyHint, lwLearnKey, shuffle } from './shared.jsx';
+import { AnswerButtons, KeyHint, lwLearnKey, lwUseRoundHard, shuffle } from './shared.jsx';
 
 function LearnView({ mode, setMode, modes, stats, studyStats, selectedCount, onPickGroups, reviewScope, setReviewScope, reviewPlan, children }) {
   /* on narrow screens the modes scroll sideways: keep the chosen one in view */
@@ -62,7 +62,7 @@ function LearnView({ mode, setMode, modes, stats, studyStats, selectedCount, onP
             <button type="button" className="groups-chip" onClick={onPickGroups}>
               <Ic.Tag width="15" height="15" /> {selectedCount} {selectedCount === 1 ? 'group' : 'groups'} <Ic.Chevron width="15" height="15" />
             </button>
-            {(mode === 'cards' || mode === 'choice' || mode === 'fill' || mode === 'forms') && studyStats.poolCount > 0 && (
+            {(mode === 'cards' || mode === 'listening' || mode === 'choice' || mode === 'fill' || mode === 'forms') && studyStats.poolCount > 0 && (
               <span className="learn-session">{studyStats.knownCount} / {studyStats.poolCount} known</span>
             )}
           </div>
@@ -74,7 +74,7 @@ function LearnView({ mode, setMode, modes, stats, studyStats, selectedCount, onP
 }
 
 /* ---------------- Difficult words note ----------------
-   Under a card forgotten more than LW_HARD_LAPSES times: says so and adds the
+   Under a card forgotten more than LW_HARD_LAPSES times and not mastered: says so and adds the
    word to (or takes it out of) the virtual group Difficult words. */
 function HardWordNote({ prog, wordId, hardIds, toggleHard }) {
   if (!toggleHard || !lwIsHardWord(prog)) return null;
@@ -93,8 +93,11 @@ function HardWordNote({ prog, wordId, hardIds, toggleHard }) {
   );
 }
 
-/* ---------------- Study view ---------------- */
-function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, onStatsChange, direction, progress: wordProgress, recordAnswer, goLibrary, goCategory }) {
+/* ---------------- Study view ----------------
+   Learn → Cards and, with `listening`, Learn → Listening: the same deck, but the
+   word is heard, not read (Flashcard). Each has its own saved session. */
+function StudyView({ listening = false, groups, words, selected, hardIds, toggleHard, groupById, onStatsChange, direction, progress: wordProgress, recordAnswer, goLibrary, goCategory }) {
+  const sessionKey = listening ? LW_KEYS.listenSession : LW_KEYS.studySession;
   const pool = useMemo(() => words.filter((w) => lwInSelection(w, selected, hardIds)), [words, selected, hardIds]);
 
   const [queue, setQueue] = useState([]);
@@ -103,15 +106,30 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
   const [progress, setProgress] = useState({}); // { [wordId]: 'known' | 'unknown' }
   const [need, setNeed] = useState({}); // missed words: right answers in a row still needed (lwSessionAnswer)
 
-  /* start or resume a study session for this pool of words */
+  /* Start or resume a study session. Other groups picked = a new session. The same
+     groups with other words (Difficult words changed, a word added or deleted) =
+     the session goes on with the new pool (lwMergeSession). */
   const poolKey = pool.map((w) => w.id).join(',');
+  const groupsKey = selected.filter((id) => id !== LW_HARD_GROUP).sort().join(',');
+  const live = useRef(null); // { poolKey, groupsKey } of the session on screen, null before the first one
   useEffect(() => {
-    const saved = lwLoad(LW_KEYS.studySession, null);
-    if (saved && saved.poolKey === poolKey) {
-      setProgress(saved.progress || {});
-      setNeed(saved.need || {});
-      setQueue(saved.queue || []);
-      setCurrent(saved.current ?? null);
+    const was = live.current;
+    live.current = pool.length ? { poolKey, groupsKey } : null;
+    if (was && was.poolKey === poolKey) return;
+    const s = was ? { ...was, queue, current, progress, need } : lwLoad(sessionKey, null);
+    if (s && s.poolKey === poolKey) {
+      setProgress(s.progress || {});
+      setNeed(s.need || {});
+      setQueue(s.queue || []);
+      setCurrent(s.current ?? null);
+    } else if (s && s.groupsKey === groupsKey && pool.length) {
+      const m = lwMergeSession({ queue: s.queue || [], current: s.current ?? null, progress: s.progress || {}, need: s.need || {} },
+        pool.map((w) => w.id), !!was && words.some((w) => w.id === s.current));
+      setProgress(m.progress);
+      setNeed(m.need);
+      setQueue(m.queue);
+      setCurrent(m.current);
+      if (m.current === current) return; // same card: leave it as it is, flipped or not
     } else {
       const ids = shuffle(pool.map((w) => w.id));
       setProgress({});
@@ -121,20 +139,17 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
     }
     setFlipped(false);
     // eslint-disable-next-line
-  }, [poolKey]);
+  }, [poolKey, groupsKey]);
 
   /* persist session progress so it survives reloads */
   useEffect(() => {
     if (!pool.length) return;
-    lwSave(LW_KEYS.studySession, { poolKey, queue, current, progress, need });
-  }, [poolKey, pool.length, queue, current, progress, need]);
+    lwSave(sessionKey, { poolKey, groupsKey, queue, current, progress, need });
+  }, [sessionKey, poolKey, groupsKey, pool.length, queue, current, progress, need]);
 
   useEffect(() => { setFlipped(false); }, [direction]);
 
-  const knownCount = useMemo(
-    () => Object.values(progress).filter((s) => s === 'known').length,
-    [progress]
-  );
+  const knownCount = useMemo(() => pool.filter((w) => progress[w.id] === 'known').length, [pool, progress]);
 
   useEffect(() => {
     onStatsChange({ knownCount, poolCount: pool.length, groupCount: selected.length });
@@ -156,13 +171,13 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
     if (!current) return;
     if (status === 'skip') { draw(); return; }
     const known = status === 'known';
-    recordAnswer(current, known, 'study');
+    recordAnswer(current, known, listening ? 'listening' : 'study');
     /* a missed word returns after 3–5 cards until it is right twice in a row */
     const r = lwSessionAnswer(queue, need, current, known);
     setNeed(r.need);
     setProgress((p) => ({ ...p, [current]: r.done ? 'known' : 'unknown' }));
     advance(r.queue);
-  }, [current, queue, need, advance, draw, recordAnswer]);
+  }, [current, queue, need, advance, draw, recordAnswer, listening]);
 
   const shuffleDeck = useCallback(() => {
     if (!current) return;
@@ -201,7 +216,7 @@ function StudyView({ groups, words, selected, hardIds, toggleHard, groupById, on
     <div className="study">
       <div className="stage">
         {entry ? (
-          <Flashcard entry={entry} group={group} flipped={flipped} direction={direction}
+          <Flashcard entry={entry} group={group} flipped={flipped} direction={direction} listening={listening}
             onFlip={() => setFlipped((f) => !f)} onSwipe={mark} onShuffle={shuffleDeck}
             onGroupClick={goCategory} />
         ) : allDone ? (
@@ -360,7 +375,8 @@ const CHOICE_OPTIONS = 4;
 
 const CHOICE_ADVANCE_DELAY = 700;
 
-function ChoiceView({ words, selected, hardIds, groupById, direction, progress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
+function ChoiceView({ words, selected, hardIds: activeHard, groupById, direction, progress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
+  const hardIds = lwUseRoundHard(activeHard);
   const pool = useMemo(() => words.filter((w) => lwInSelection(w, selected, hardIds)), [words, selected, hardIds]);
 
   const [queue, setQueue] = useState([]);
@@ -568,7 +584,8 @@ function ChoiceView({ words, selected, hardIds, groupById, direction, progress, 
    go = Know (drops from the deck), after "Show answer" = Again (it comes back
    after 3–5 sentences and leaves after two right answers in a row). Like Choice, a round has only new or due words (a right answer
    keeps a word away for 1 d or more); "Practise all anyway" ignores that. */
-function FillView({ words, selected, hardIds, groupById, progress: wordProgress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
+function FillView({ words, selected, hardIds: activeHard, groupById, progress: wordProgress, recordAnswer, onStatsChange, goLibrary, goCategory }) {
+  const hardIds = lwUseRoundHard(activeHard);
   /* eligible: has an example whose text contains a form of the word to blank */
   const pool = useMemo(
     () => words.filter((w) => lwInSelection(w, selected, hardIds)

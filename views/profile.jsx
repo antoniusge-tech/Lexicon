@@ -31,7 +31,7 @@ function DeleteAccountModal({ hasPassword, onClose }) {
     try {
       await lwDeleteAccount(password);
       try {
-        [LW_KEYS.studySession, LW_KEYS.selected, LW_KEYS.nav].forEach((k) => localStorage.removeItem(k));
+        [LW_KEYS.studySession, LW_KEYS.listenSession, LW_KEYS.selected, LW_KEYS.nav].forEach((k) => localStorage.removeItem(k));
       } catch (e) { /* ignore */ }
       /* onAuthStateChanged in App unmounts the signed-in UI from here */
     } catch (err) {

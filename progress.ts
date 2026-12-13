@@ -262,15 +262,28 @@ function lwReviewQueue({ words, progress, now, focus, hardIds, scope, isPaused, 
 }
 
 /* ---------------- Difficult words ----------------
-   A word forgotten more than LW_HARD_LAPSES times after it was learnt gets a note
-   on its card with "Add to Difficult words". That list (users.hardWords, per
-   language) is a virtual study group: LW_HARD_GROUP in the Learn selection plays
-   these words from whatever groups they are in. */
+   A word answered Again more than LW_HARD_LAPSES times gets a note on its card
+   with "Add to Difficult words". That list (users.hardWords, per language) is a
+   virtual study group: LW_HARD_GROUP in the Learn selection plays these words
+   from whatever groups they are in. A word that reached Mastered is not difficult:
+   no note, and it leaves the group (lwActiveHardIds). Its id stays in the saved
+   list, so it is back as soon as a miss drops it below Mastered. */
 const LW_HARD_LAPSES = 4;
 const LW_HARD_GROUP = '__hard__';
 
-function lwIsHardWord(prog: Pick<Progress, 'lapses'> | null | undefined): boolean {
-  return !!prog && (prog.lapses || 0) > LW_HARD_LAPSES;
+/* stability at the Mastered level, whether or not a review is due now */
+function lwIsMastered(prog: MemoryDoc | null | undefined): boolean {
+  return !!prog && lwCardMemory(prog).s >= LW_MASTERED_DAYS;
+}
+
+function lwIsHardWord(prog: MemoryDoc | null | undefined): boolean {
+  return !!prog && (prog.lapses || 0) > LW_HARD_LAPSES && !lwIsMastered(prog);
+}
+
+/* the saved Difficult words without the ones mastered by now */
+function lwActiveHardIds(ids: readonly string[] | null | undefined,
+  progress: Record<string, MemoryDoc>): Set<string> {
+  return new Set((Array.isArray(ids) ? ids : []).filter((id) => !lwIsMastered(progress[id])));
 }
 
 /* is this word in the Learn selection (its group, or Difficult words)? */
@@ -303,6 +316,29 @@ function lwSessionAnswer(queue: readonly string[], need: RelearnNeed, id: string
   if (left === 0) return { queue: rest, need: next, done: true };
   rest.splice(Math.min(lwRelearnGap(rand), rest.length), 0, id);
   return { queue: rest, need: next, done: false };
+}
+
+/* A Cards session when its words change but the chosen groups don't (a word added
+   to or taken out of Difficult words, a new or deleted word): what is already
+   answered stays, words that are gone leave, new ones are mixed into the rest.
+   The card on screen stays while `keepCurrent` (the word still exists). */
+interface StudySession {
+  queue: string[];
+  current: string | null;
+  progress: Record<string, 'known' | 'unknown'>;
+  need: RelearnNeed;
+}
+function lwMergeSession(s: StudySession, poolIds: readonly string[], keepCurrent: boolean,
+  rand: () => number = Math.random): StudySession {
+  const pool = new Set(poolIds);
+  const only = <T>(m: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(m).filter(([id]) => pool.has(id) || id === s.current));
+  const current = s.current && (pool.has(s.current) || keepCurrent) ? s.current : null;
+  const queue = s.queue.filter((id) => pool.has(id));
+  const seen = new Set([...queue, ...Object.keys(s.progress), ...(current ? [current] : [])]);
+  poolIds.filter((id) => !seen.has(id))
+    .forEach((id) => queue.splice(Math.floor(rand() * (queue.length + 1)), 0, id));
+  return { queue: current ? queue : queue.slice(1), current: current || queue[0] || null, progress: only(s.progress), need: only(s.need) };
 }
 
 /* a group's words skip Review while it, or its parent group, is paused */
@@ -712,7 +748,7 @@ function lwClipPick<C extends { id: string }>(clips: C[], cardOf: (clip: C) => {
 }
 
 export {
-  LW_HARD_LAPSES, LW_HARD_GROUP, lwIsHardWord, lwInSelection,
+  LW_HARD_LAPSES, LW_HARD_GROUP, lwIsHardWord, lwIsMastered, lwActiveHardIds, lwInSelection, lwMergeSession,
   LW_RELEARN_STREAK, LW_RELEARN_GAP, lwRelearnGap, lwSessionAnswer,
   LW_GRAMMAR_REVIEW_LESSONS, LW_GRAMMAR_REVIEW_TASKS, lwLessonReviewGrade, lwNextLessonSrs, lwLessonReviewQueue,
   lwClipPick, LW_LEVEL_TEST_LEN, LW_LEVEL_TEST_MIN_BANK, LW_CEFR_NAMES, lwLevelTestPick,

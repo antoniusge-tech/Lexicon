@@ -1,6 +1,6 @@
 /* shared.jsx — helpers, constants and small components shared by several screens. */
 
-import React, { Suspense } from 'react';
+import React, { Suspense, useMemo, useRef } from 'react';
 import { LW_RELEARN_MS, lwFormatInterval, lwNextProgress } from '../progress.ts';
 import { Ic } from '../components/icons.jsx';
 
@@ -17,6 +17,18 @@ function lwLazy(load) {
       </Suspense>
     );
   };
+}
+
+/* Difficult words for a round of Choice, Fill or Forms: a word that becomes
+   mastered leaves hardIds, and without this the round would start over. Words
+   stay in until the mode is opened again. */
+function lwUseRoundHard(hardIds) {
+  const ref = useRef(hardIds);
+  return useMemo(() => {
+    const kept = ref.current;
+    if (hardIds && [...hardIds].some((id) => !kept || !kept.has(id))) ref.current = new Set([...(kept || []), ...hardIds]);
+    return ref.current;
+  }, [hardIds]);
 }
 
 /* Fisher–Yates */
@@ -117,7 +129,7 @@ function StatusBadge({ status }) {
 const LW_LIB_PAGE = 50; // word cards shown per "Show more"
 
 export {
-  lwLazy, AnswerButtons, KeyHint, lwLearnKey, LW_COLLOC_GROUP_NAME, LW_IMPORT_ERROR_MSG, LW_LIB_PAGE,
+  lwLazy, lwUseRoundHard, AnswerButtons, KeyHint, lwLearnKey, LW_COLLOC_GROUP_NAME, LW_IMPORT_ERROR_MSG, LW_LIB_PAGE,
   LW_READING_ERROR_MSG, LW_READING_GROUP, LW_READING_GROUP_NAME, LW_ROLE_LABEL,
   LW_STATUS_LABEL, LW_VIDEO_GROUP_NAME, StatusBadge, shuffle,
 };

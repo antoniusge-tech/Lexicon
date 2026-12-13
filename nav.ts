@@ -9,7 +9,7 @@
    A hash (not a path) works on GitHub Pages without server rewrites. */
 
 export type Screen = 'learn' | 'reading' | 'grammar' | 'library' | 'profile' | 'import' | 'admin' | 'leveltest';
-export type LearnMode = 'cards' | 'review' | 'choice' | 'fill' | 'forms' | 'colloc' | 'video';
+export type LearnMode = 'cards' | 'listening' | 'review' | 'choice' | 'fill' | 'forms' | 'colloc' | 'video';
 
 export type ReadingNav =
   | { view: 'home' }
@@ -35,6 +35,7 @@ const LW_SCREENS: Screen[] = ['learn', 'reading', 'grammar', 'library', 'profile
 /* Learn sub-modes, in tab order. */
 const LW_LEARN_MODES: { id: LearnMode; label: string }[] = [
   { id: 'cards', label: 'Cards' },
+  { id: 'listening', label: 'Listening' },
   { id: 'review', label: 'Review' },
   { id: 'choice', label: 'Choice' },
   { id: 'fill', label: 'Fill' },

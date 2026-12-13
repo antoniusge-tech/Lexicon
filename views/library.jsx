@@ -32,7 +32,7 @@ const LW_LIB_SORTS = [
 ];
 
 /* Mastery = the word's FSRS stability on a log scale, full at 30 days (lwWordMastery); new words are 0%. */
-function WordCard({ word, group, prog, now, canEdit, onEdit, onDelete, clip, onClip }) {
+function WordCard({ word, group, prog, now, canEdit, onEdit, onDelete, clip, onClip, hard, onUnhard }) {
   const status = lwWordStatus(prog, now);
   const pct = Math.round(lwWordMastery(prog) * 100);
   return (
@@ -41,6 +41,10 @@ function WordCard({ word, group, prog, now, canEdit, onEdit, onDelete, clip, onC
         <StatusBadge status={status} />
         {group && <span className="wcard-group"><span className="grp-dot" style={{ background: group.color }} />{group.name}</span>}
         {clip && <button type="button" className="wcard-clip" onClick={onClip} aria-label="Watch the video clip"><Ic.Play width="12" height="12" /> Clip</button>}
+        {hard && (
+          <button type="button" className="wcard-hard" onClick={onUnhard} title="Remove from Difficult words"
+            aria-label={'Remove ' + word.word + ' from Difficult words'}>Difficult <Ic.Close width="12" height="12" /></button>
+        )}
         <SpeakButton word={word.word} />
       </div>
       <div className="wcard-head">
@@ -117,7 +121,7 @@ function PracticeCardModal({ word, group, prog, direction, recordAnswer, onClose
 }
 
 function LibraryView({ groups, words, userId, username, isAdmin, progress, now, direction, recordAnswer, goImport,
-  collocations, saveCollocation, pushToast, clips, groupState, setGroupPaused }) {
+  collocations, saveCollocation, pushToast, clips, groupState, setGroupPaused, hardIds, toggleHard }) {
   /* paused groups (and subgroups of a paused group) skip Learn → Review */
   const pausedSelf = (id) => !!(groupState && groupState[id] === 'paused');
   const pauseItem = (g) => (pausedSelf(g.id)
@@ -179,13 +183,14 @@ function LibraryView({ groups, words, userId, username, isAdmin, progress, now, 
     && (!q || w.word.toLowerCase().includes(q) || (w.tr && w.tr.toLowerCase().includes(q)) || (w.pos && w.pos.includes(q))));
   const statusCounts = { all: scoped.length, new: 0, learning: 0, review: 0, mastered: 0 };
   scoped.forEach((w) => { statusCounts[statusOf(w)]++; });
+  const hardCount = scoped.filter((w) => hardIds.has(w.id)).length;
   const dueKey = (w) => {
     const p = progress[w.id];
     if (!p) return now + 1e12; // new: after everything scheduled
     if (p.due > now && lwWordStatus(p, now) === 'mastered') return now + 2e12; // mastered and not due: last
     return p.due;
   };
-  const filtered = scoped.filter((w) => lib.status === 'all' || statusOf(w) === lib.status).sort(
+  const filtered = scoped.filter((w) => lib.status === 'all' || (lib.status === 'hard' ? hardIds.has(w.id) : statusOf(w) === lib.status)).sort(
     lib.sort === 'az' ? (a, b) => a.word.localeCompare(b.word)
       : lib.sort === 'due' ? (a, b) => dueKey(a) - dueKey(b)
       : (a, b) => (b.createdAt || 0) - (a.createdAt || 0) || a.word.localeCompare(b.word));
@@ -379,6 +384,12 @@ function LibraryView({ groups, words, userId, username, isAdmin, progress, now, 
                   {st === 'all' ? 'All' : LW_STATUS_LABEL[st]} <span className="chip-count">{statusCounts[st]}</span>
                 </button>
               ))}
+              {(hardCount > 0 || lib.status === 'hard') && (
+                <button type="button" className={'chip' + (lib.status === 'hard' ? ' chip-on' : '')}
+                  onClick={() => setLibField('status', 'hard')}>
+                  Difficult <span className="chip-count">{hardCount}</span>
+                </button>
+              )}
             </div>
             <div className="lib-selects">
               <select className="input input-sm" value={lib.groupId} onChange={(e) => setLibField('groupId', e.target.value)} aria-label="Group">
@@ -430,6 +441,7 @@ function LibraryView({ groups, words, userId, username, isAdmin, progress, now, 
               {filtered.slice(0, limit).map((w) => (
                 <WordCard key={w.id} word={w} group={groupById(w.groupId)} prog={progress[w.id]} now={now}
                   clip={clipByWord[w.id]} onClip={() => setClipOpen(clipByWord[w.id])}
+                  hard={hardIds.has(w.id)} onUnhard={() => toggleHard(w.id, false)}
                   canEdit={canEdit(w)} onEdit={() => setWordModal({ mode: 'edit', initial: w })}
                   onDelete={() => setConfirm({ kind: 'word', id: w.id, label: w.word })} />
               ))}

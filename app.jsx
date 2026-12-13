@@ -17,7 +17,7 @@ import {
 } from './lang.js';
 import { LW_READING_BATCH, lwAiFillWords, lwAiGenerateBatch } from './ai.js';
 import {
-  LW_DEFAULT_DAILY_GOAL, LW_HARD_GROUP, LW_LESSON_TASKS, LW_RETENTION_DAYS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
+  lwActiveHardIds, LW_DEFAULT_DAILY_GOAL, LW_HARD_GROUP, LW_LESSON_TASKS, LW_RETENTION_DAYS, LW_XP_CORRECT, LW_XP_GOAL_BONUS,
   LW_XP_LESSON_BONUS, LW_XP_WRONG, lwBadgeMetrics, lwBadgeStates, lwGroupPaused,
   lwLastDays, lwLessonReviewQueue, lwLevel, lwLocalDate, lwNextLessonSrs, lwNextProgress, lwPracticeMs, lwReviewQueue,
   lwCountsForRetention, lwRetentionStats, lwSetSrsSettings, lwSrsSettings, lwStatusCounts, lwStreak, lwTotalMs, lwTotalXp,
@@ -576,10 +576,11 @@ function App() {
   }, [scopedGroups, scopedWords]);
 
   /* Difficult words (users.hardWords, per language): word ids played by the
-     virtual group LW_HARD_GROUP, added from the note on a card forgotten often */
+     virtual group LW_HARD_GROUP, added from the note on a card forgotten often.
+     hardIds leaves out mastered ones; the saved list keeps them (lwActiveHardIds) */
   const hardField = lwLangField('hardWords', lang);
   const hardList = userDoc && userDoc[hardField];
-  const hardIds = useMemo(() => new Set(Array.isArray(hardList) ? hardList : []), [hardList]);
+  const hardIds = useMemo(() => lwActiveHardIds(hardList, progress), [hardList, progress]);
   const hardCount = useMemo(() => scopedWords.filter((w) => hardIds.has(w.id)).length, [scopedWords, hardIds]);
   /* Learn → Review: 'focus' plays the groups selected in Learn (plus a small
      background share), 'all' every due word; paused groups never come up */
@@ -592,7 +593,7 @@ function App() {
   /* Grammar → Review: completed lessons whose rule is due again (lwLessonReviewQueue) */
   const grammarPlan = useMemo(() => lwLessonReviewQueue(scopedLessons, lessonProgress, now), [scopedLessons, lessonProgress, now]);
   const toggleHard = useCallback((wordId, on) => {
-    const next = new Set(hardIds);
+    const next = new Set(Array.isArray(hardList) ? hardList : []);
     if (on) next.add(wordId); else next.delete(wordId);
     /* drop ids of words that are gone (only once this language's words are loaded) */
     const ids = [...next].filter((id) => id === wordId || !scopedWords.length || scopedWords.some((w) => w.id === id));
@@ -601,7 +602,7 @@ function App() {
       setSelected((sel) => (sel.includes(LW_HARD_GROUP) ? sel : [...sel, LW_HARD_GROUP]));
       pushToast({ kind: 'success', title: 'Added to Difficult words', msg: 'Pick “Difficult words” in Study groups to drill just these.' });
     }
-  }, [hardIds, hardField, scopedWords, updateProfile, setSelected, pushToast]);
+  }, [hardList, hardField, scopedWords, updateProfile, setSelected, pushToast]);
   /* pause or resume reviews of a group (users.groupState, per language) */
   const setGroupPaused = useCallback((gid, paused) => {
     const next = { ...(groupState || {}) };
@@ -712,7 +713,7 @@ function App() {
   const scopedCountByGroup = countByGroup;
 
   /* Navigate by name. Accepts screens ('reading', 'library', ...), Learn modes
-     ('cards', 'review', 'choice', 'fill'; legacy 'study' = cards) and 'category'
+     ('cards', 'listening', 'review', 'choice', 'fill'; legacy 'study' = cards) and 'category'
      (opens the group picker on Learn) — toast actions use these names. */
   const goTo = useCallback((name) => {
     setDrawerOpen(false);
@@ -963,7 +964,8 @@ function App() {
                 <CollocView key="colloc" entries={scopedCollocations} words={scopedWords} progress={progress} now={now}
                   recordAnswer={recordAnswer} goCatalog={() => goTo('collocations')} goStudy={() => goTo('cards')} />
               ) : (
-                <StudyView {...learnProps} groups={scopedGroups} selected={scopedSelected} onStatsChange={setStudyStats} />
+                /* keyed: Cards and Listening each keep their own session */
+                <StudyView key={learnMode} listening={learnMode === 'listening'} {...learnProps} groups={scopedGroups} selected={scopedSelected} onStatsChange={setStudyStats} />
               )}
             </LearnView>
           ) : tab === 'reading' && nav.reading.view === 'reader' && scopedTexts.some((t) => t.id === nav.reading.textId) ? (
@@ -996,7 +998,7 @@ function App() {
             <LibraryView groups={scopedGroups} words={scopedWords} userId={authUser.uid} username={userDoc.username} isAdmin={isAdmin}
               progress={progress} now={now} direction={direction} recordAnswer={recordAnswer}
               collocations={scopedCollocations} saveCollocation={saveCollocation} pushToast={pushToast} clips={clips}
-              groupState={groupState} setGroupPaused={setGroupPaused}
+              groupState={groupState} setGroupPaused={setGroupPaused} hardIds={hardIds} toggleHard={toggleHard}
               goImport={() => goTo('import')} />
           ) : tab === 'import' ? (
             <ImportView groups={allGroups ? allGroups.filter(inLang) : scopedGroups}

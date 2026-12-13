@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LW_HARD_GROUP, LW_SRS_DEFAULTS, lwInSelection, lwIsHardWord, lwRelearnGap, lwReviewQueue, lwSessionAnswer,
+  LW_HARD_GROUP, LW_SRS_DEFAULTS, lwActiveHardIds, lwInSelection, lwIsHardWord, lwMergeSession, lwRelearnGap, lwReviewQueue, lwSessionAnswer,
 } from '../progress.ts';
 import { lwFormsDeck } from '../forms.ts';
 
@@ -50,6 +50,14 @@ describe('Difficult words', () => {
     expect(lwIsHardWord({ lapses: 5 })).toBe(true);
   });
 
+  it('a mastered word is not difficult until it is forgotten again', () => {
+    expect(lwIsHardWord({ lapses: 9, stability: 30 })).toBe(false);
+    expect(lwIsHardWord({ lapses: 9, stability: 29 })).toBe(true);
+    const ids = ['a', 'b', 'c'];
+    expect([...lwActiveHardIds(ids, { a: { stability: 40 }, b: { stability: 2 } })]).toEqual(['b', 'c']);
+    expect(lwActiveHardIds(undefined, {}).size).toBe(0);
+  });
+
   it('LW_HARD_GROUP selects the listed words from any group', () => {
     const hard = new Set(['w2']);
     const w1 = { id: 'w1', groupId: 'g1' };
@@ -73,5 +81,34 @@ describe('Difficult words', () => {
     const fw = [{ id: 'w2', groupId: 'g2', word: 'casă', pos: 'noun' as const, forms: { gender: 'f', pl: 'case' } }];
     expect(lwFormsDeck(fw, [LW_HARD_GROUP], { w2: { due: now } }, 'ro', now, new Set(['w2'])).ready).toHaveLength(1);
     expect(lwFormsDeck(fw, [LW_HARD_GROUP], { w2: { due: now } }, 'ro', now).ready).toHaveLength(0);
+  });
+});
+
+describe('lwMergeSession (the words of a Cards session changed)', () => {
+  const s = {
+    queue: ['c', 'b', 'd'], current: 'a',
+    progress: { k: 'known' as const, b: 'unknown' as const }, need: { b: 2 },
+  };
+
+  it('keeps the card, order and answers, and mixes new words in', () => {
+    const r = lwMergeSession(s, ['a', 'b', 'c', 'd', 'k', 'n'], true, () => 0);
+    expect(r).toEqual({ ...s, queue: ['n', 'c', 'b', 'd'] });
+  });
+
+  it('drops words that are gone with their answers', () => {
+    expect(lwMergeSession(s, ['a', 'c'], true)).toEqual({ queue: ['c'], current: 'a', progress: {}, need: {} });
+  });
+
+  it('keeps the card on screen when its word only left the pool, not when it was deleted', () => {
+    expect(lwMergeSession(s, ['b', 'c', 'd', 'k'], true).current).toBe('a');
+    const r = lwMergeSession(s, ['b', 'c', 'd', 'k'], false);
+    expect(r.current).toBe('c');
+    expect(r.queue).toEqual(['b', 'd']);
+  });
+
+  it('a finished session stays finished, and goes on when a word is added', () => {
+    const end = { queue: [], current: null, progress: { a: 'known' as const }, need: {} };
+    expect(lwMergeSession(end, ['a'], false)).toEqual(end);
+    expect(lwMergeSession(end, ['a', 'n'], false).current).toBe('n');
   });
 });

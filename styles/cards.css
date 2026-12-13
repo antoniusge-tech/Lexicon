@@ -390,6 +390,14 @@ html[data-theme="dark"] .chip-on { color: var(--on-primary); }
   transition: color .2s, border-color .2s, background-color .2s, transform .15s;
 }
 .card-speak:hover { transform: scale(1.08); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
+.card-listen {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 144px; height: 144px; border-radius: 50%; border: 0; cursor: pointer; touch-action: none;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface-lowest)); color: var(--primary);
+  transition: background-color .2s, transform .15s;
+}
+.card-listen:hover { background: color-mix(in srgb, var(--primary) 20%, var(--surface-lowest)); }
+.card-listen:active { transform: scale(.95); }
 .card-example {
   transform: rotateX(180deg);
   align-items: center; justify-content: center; gap: 14px; padding: 40px 30px; text-align: center;

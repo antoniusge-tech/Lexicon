@@ -27,6 +27,7 @@ describe('nav ↔ hash', () => {
     ['#/grammar/edit', { tab: 'grammar', grammar: { view: 'edit' } }],
     ['#/grammar/edit/L1', { tab: 'grammar', grammar: { view: 'edit', lessonId: 'L1' } }],
     ['#/grammar/review', { tab: 'grammar', grammar: { view: 'review' } }],
+    ['#/learn/listening', { tab: 'learn', learnMode: 'listening' }],
     ['#/learn/forms', { tab: 'learn', learnMode: 'forms' }],
     ['#/library', { tab: 'library' }],
     ['#/leveltest', { tab: 'leveltest' }],

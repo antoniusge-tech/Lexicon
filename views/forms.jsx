@@ -13,14 +13,15 @@ import { lwFormatInterval } from '../progress.ts';
 import { lwFormPrompts, lwFormsDeck, lwFormsId, lwFormsLabel } from '../forms.ts';
 import { FillCard } from '../components/cards.jsx';
 import { Ic } from '../components/icons.jsx';
-import { shuffle } from './shared.jsx';
+import { lwUseRoundHard, shuffle } from './shared.jsx';
 
 /* the dictionary form without the Romanian infinitive particle (a lucra → lucra),
    so typing it gets FillCard's "right word, other form" hint */
 const lwBareLemma = (w) => String(w || '').trim().replace(/^a\s+/i, '');
 
-function FormsView({ words, selected, hardIds, groupById, progress, recordAnswer, onStatsChange, lang, goLibrary, goCategory, goStudy }) {
+function FormsView({ words, selected, hardIds: activeHard, groupById, progress, recordAnswer, onStatsChange, lang, goLibrary, goCategory, goStudy }) {
   const now = Date.now();
+  const hardIds = lwUseRoundHard(activeHard);
   const deck = useMemo(() => lwFormsDeck(words, selected, progress, lang, Date.now(), hardIds), [words, selected, progress, lang, hardIds]);
 
   const [queue, setQueue] = useState([]); // word ids still to play this round
