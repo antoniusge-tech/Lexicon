@@ -20,17 +20,37 @@ function PhotoFill({ word, hue }) {
 
 /* ---------------- Flashcard ----------------
    listening (Learn → Listening): the front has a big speaker instead of the word,
-   whatever the direction, and the lightbulb says the example instead of showing it. */
+   whatever the direction, and the lightbulb says the example instead of showing it.
+   flyRef: gets a function (dir) => void that answers 'known' / 'unknown' with the same
+   fly-off as a swipe, for the Again / Know buttons and keys. onSwipe runs when the card
+   is gone; answers given while it flies are ignored. */
 const SWIPE_THRESHOLD = 100;
 
-function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupClick, direction = 'en-ru', listening = false }) {
+const LW_FLY_SWIPE_MS = 220;
+
+const LW_FLY_BUTTON_MS = 300; // a little longer: the card starts from rest, and the stamp must be seen
+
+function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupClick, flyRef, direction = 'en-ru', listening = false }) {
   const [drag, setDrag] = React.useState(null); // {startX, startY, dx, dy} or null
   const [flyDir, setFlyDir] = React.useState(null); // 'known' | 'unknown' | null
   const [showExample, setShowExample] = React.useState(false);
   const dragRef = React.useRef(null);
   dragRef.current = drag;
+  const flyingRef = React.useRef(false); // set at once, unlike flyDir, so a double tap answers once
+  const flyMsRef = React.useRef(LW_FLY_SWIPE_MS);
+
+  const fly = (dir, ms) => {
+    if (flyingRef.current) return;
+    flyingRef.current = true;
+    flyMsRef.current = ms;
+    setFlyDir(dir);
+    setDrag(null);
+    setTimeout(() => onSwipe(dir), ms);
+  };
+  React.useImperativeHandle(flyRef, () => (dir) => fly(dir, LW_FLY_BUTTON_MS));
 
   React.useEffect(() => {
+    flyingRef.current = false;
     setFlyDir(null);
     setDrag(null);
     setShowExample(false);
@@ -79,18 +99,18 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
     const d = dragRef.current;
     if (!d) return;
     if (d.dy > SWIPE_THRESHOLD && d.dy > Math.abs(d.dx)) {
+      flyingRef.current = true;
       setFlyDir('shuffle');
       setDrag(null);
-      setTimeout(() => onShuffle(), 560);
+      setTimeout(() => {
+        onShuffle();
+        flyingRef.current = false; // the same card may stay (Library → Practice)
+        setFlyDir(null);
+      }, 560);
     } else if (-d.dy > SWIPE_THRESHOLD && -d.dy > Math.abs(d.dx)) {
-      setFlyDir('skip');
-      setDrag(null);
-      setTimeout(() => onSwipe('skip'), 220);
+      fly('skip', LW_FLY_SWIPE_MS);
     } else if (Math.abs(d.dx) > SWIPE_THRESHOLD) {
-      const dir = d.dx > 0 ? 'known' : 'unknown';
-      setFlyDir(dir);
-      setDrag(null);
-      setTimeout(() => onSwipe(dir), 220);
+      fly(d.dx > 0 ? 'known' : 'unknown', LW_FLY_SWIPE_MS);
     } else {
       setDrag(null);
     }
@@ -103,17 +123,18 @@ function Flashcard({ entry, group, flipped, onFlip, onSwipe, onShuffle, onGroupC
     onFlip();
   };
 
+  const flyTransition = `transform ${flyMsRef.current}ms ease-in, opacity ${flyMsRef.current}ms ease-in`;
   let style = {};
   let swipeClass = '';
   if (flyDir === 'shuffle') {
     style = { transition: 'none' };
     swipeClass = ' swipe-shuffle';
   } else if (flyDir === 'skip') {
-    style = { transform: 'translateY(-600px) rotate(0deg)', opacity: 0, transition: 'transform .22s ease-in, opacity .22s ease-in' };
+    style = { transform: 'translateY(-600px) rotate(0deg)', opacity: 0, transition: flyTransition };
     swipeClass = ' swipe-skip';
   } else if (flyDir) {
     const sign = flyDir === 'known' ? 1 : -1;
-    style = { transform: `translateX(${sign * 600}px) rotate(${sign * 24}deg)`, opacity: 0, transition: 'transform .22s ease-in, opacity .22s ease-in' };
+    style = { transform: `translateX(${sign * 600}px) rotate(${sign * 24}deg)`, opacity: 0, transition: flyTransition };
     swipeClass = flyDir === 'known' ? ' swipe-known' : ' swipe-unknown';
   } else if (drag) {
     if (Math.abs(drag.dy) > Math.abs(drag.dx)) {

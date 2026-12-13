@@ -104,6 +104,8 @@ function StudyView({ listening = false, groups, words, selected, hardIds, toggle
   const [current, setCurrent] = useState(null);
   const [flipped, setFlipped] = useState(false);
   const [progress, setProgress] = useState({}); // { [wordId]: 'known' | 'unknown' }
+  const [turn, setTurn] = useState(0); // remounts the card: the next one starts on its front, and a word that comes up again at once shows again
+  const flyRef = useRef(null); // answers with the card's fly-off (Flashcard)
   const [need, setNeed] = useState({}); // missed words: right answers in a row still needed (lwSessionAnswer)
 
   /* Start or resume a study session. Other groups picked = a new session. The same
@@ -157,6 +159,7 @@ function StudyView({ listening = false, groups, words, selected, hardIds, toggle
 
   const advance = useCallback((nextQueue) => {
     setFlipped(false);
+    setTurn((n) => n + 1);
     const nq = nextQueue.slice();
     const id = nq.shift();
     setCurrent(id || null);
@@ -183,6 +186,7 @@ function StudyView({ listening = false, groups, words, selected, hardIds, toggle
     if (!current) return;
     const shuffled = shuffle([...queue, current]);
     setFlipped(false);
+    setTurn((n) => n + 1);
     setCurrent(shuffled[0] || null);
     setQueue(shuffled.slice(1));
   }, [current, queue]);
@@ -201,12 +205,12 @@ function StudyView({ listening = false, groups, words, selected, hardIds, toggle
     const h = (e) => {
       if (!lwLearnKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); setFlipped((f) => !f); }
-      else if (e.code === 'ArrowRight' || e.key === '2') { e.preventDefault(); mark('known'); }
-      else if (e.code === 'ArrowLeft' || e.key === '1') { e.preventDefault(); mark('unknown'); }
+      else if (e.code === 'ArrowRight' || e.key === '2') { e.preventDefault(); flyRef.current && flyRef.current('known'); }
+      else if (e.code === 'ArrowLeft' || e.key === '1') { e.preventDefault(); flyRef.current && flyRef.current('unknown'); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [mark]);
+  }, []);
 
   const entry = current ? words.find((w) => w.id === current) : null;
   const group = entry ? groupById[entry.groupId] : null;
@@ -216,8 +220,8 @@ function StudyView({ listening = false, groups, words, selected, hardIds, toggle
     <div className="study">
       <div className="stage">
         {entry ? (
-          <Flashcard entry={entry} group={group} flipped={flipped} direction={direction} listening={listening}
-            onFlip={() => setFlipped((f) => !f)} onSwipe={mark} onShuffle={shuffleDeck}
+          <Flashcard key={turn} entry={entry} group={group} flipped={flipped} direction={direction} listening={listening}
+            onFlip={() => setFlipped((f) => !f)} onSwipe={mark} onShuffle={shuffleDeck} flyRef={flyRef}
             onGroupClick={goCategory} />
         ) : allDone ? (
           <div className="empty-card">
@@ -240,7 +244,7 @@ function StudyView({ listening = false, groups, words, selected, hardIds, toggle
         )}
       </div>
       {entry && <HardWordNote prog={wordProgress[entry.id]} wordId={entry.id} hardIds={hardIds} toggleHard={toggleHard} />}
-      {entry && <AnswerButtons prog={wordProgress[entry.id]} wordId={entry.id} onAnswer={mark} keys />}
+      {entry && <AnswerButtons prog={wordProgress[entry.id]} wordId={entry.id} onAnswer={(dir) => flyRef.current && flyRef.current(dir)} keys />}
     </div>
   );
 }
@@ -260,6 +264,7 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
   const [done, setDone] = useState(0);
   const [turn, setTurn] = useState(0); // remounts the card, so a re-queued single word animates in again
   const needRef = useRef({}); // missed words: right answers in a row still needed
+  const flyRef = useRef(null); // answers with the card's fly-off (Flashcard)
 
   /* due words in this scope, most likely forgotten first (lwReviewQueue) */
   const dueIds = plan.ids;
@@ -300,6 +305,7 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
 
   const shuffleDeck = useCallback(() => {
     setFlipped(false);
+    setTurn((n) => n + 1);
     setQueue((q) => shuffle(q));
   }, []);
 
@@ -307,12 +313,12 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
     const h = (e) => {
       if (!lwLearnKey(e)) return;
       if (e.code === 'Space') { e.preventDefault(); setFlipped((f) => !f); }
-      else if (e.code === 'ArrowRight' || e.key === '2') { e.preventDefault(); mark('known'); }
-      else if (e.code === 'ArrowLeft' || e.key === '1') { e.preventDefault(); mark('unknown'); }
+      else if (e.code === 'ArrowRight' || e.key === '2') { e.preventDefault(); flyRef.current && flyRef.current('known'); }
+      else if (e.code === 'ArrowLeft' || e.key === '1') { e.preventDefault(); flyRef.current && flyRef.current('unknown'); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [mark]);
+  }, []);
 
   const entry = current ? words.find((w) => w.id === current) : null;
   const group = entry ? groupById[entry.groupId] : null;
@@ -326,7 +332,7 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
       <div className="stage">
         {entry ? (
           <Flashcard key={turn} entry={entry} group={group} flipped={flipped} direction={direction}
-            onFlip={() => setFlipped((f) => !f)} onSwipe={mark} onShuffle={shuffleDeck}
+            onFlip={() => setFlipped((f) => !f)} onSwipe={mark} onShuffle={shuffleDeck} flyRef={flyRef}
             onGroupClick={goCategory} />
         ) : Object.keys(progress).length === 0 ? (
           <div className="empty-card">
@@ -360,7 +366,7 @@ function ReviewView({ words, groupById, direction, progress, recordAnswer, hardI
         )}
       </div>
       {entry && <HardWordNote prog={progress[entry.id]} wordId={entry.id} hardIds={hardIds} toggleHard={toggleHard} />}
-      {entry && <AnswerButtons prog={progress[entry.id]} wordId={entry.id} onAnswer={mark} keys />}
+      {entry && <AnswerButtons prog={progress[entry.id]} wordId={entry.id} onAnswer={(dir) => flyRef.current && flyRef.current(dir)} keys />}
     </div>
   );
 }

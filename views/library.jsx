@@ -1,6 +1,6 @@
 /* library.jsx — Library: words, groups and collocations views. */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   LW_COLLECTIONS, lwDeleteDoc, lwDeleteProgressForWords, lwDeleteWordsByGroup, lwSetDoc,
 } from '../firebase.ts';
@@ -90,6 +90,7 @@ function WordOfTheDay({ word, onPractice }) {
 function PracticeCardModal({ word, group, prog, direction, recordAnswer, onClose }) {
   const [flipped, setFlipped] = useState(false);
   const [answered, setAnswered] = useState(null); // 'known' | 'unknown'
+  const flyRef = useRef(null);
   const answer = (status) => {
     if (status === 'skip') { onClose(); return; }
     if (status !== 'known' && status !== 'unknown') return;
@@ -110,9 +111,9 @@ function PracticeCardModal({ word, group, prog, direction, recordAnswer, onClose
           <>
             <div className="stage practice-stage">
               <Flashcard entry={word} group={group} flipped={flipped} direction={direction}
-                onFlip={() => setFlipped((f) => !f)} onSwipe={answer} onShuffle={() => {}} />
+                onFlip={() => setFlipped((f) => !f)} onSwipe={answer} onShuffle={() => {}} flyRef={flyRef} />
             </div>
-            <AnswerButtons prog={prog} wordId={word.id} onAnswer={answer} />
+            <AnswerButtons prog={prog} wordId={word.id} onAnswer={(dir) => flyRef.current && flyRef.current(dir)} />
           </>
         )}
       </div>
