@@ -599,8 +599,12 @@ function App() {
     const ids = [...next].filter((id) => id === wordId || !scopedWords.length || scopedWords.some((w) => w.id === id));
     updateProfile({ [hardField]: ids });
     if (on) {
-      setSelected((sel) => (sel.includes(LW_HARD_GROUP) ? sel : [...sel, LW_HARD_GROUP]));
-      pushToast({ kind: 'success', title: 'Added to Difficult words', msg: 'Pick “Difficult words” in Study groups to drill just these.' });
+      /* the first word turns the group on; after that the choice in Study groups is the user's */
+      const first = ids.length === 1;
+      if (first) setSelected((sel) => (sel.includes(LW_HARD_GROUP) ? sel : [...sel, LW_HARD_GROUP]));
+      pushToast({ kind: 'success', title: 'Added to Difficult words',
+        msg: first ? '“Difficult words” is now on in Study groups. You can turn it off there.'
+          : 'Pick “Difficult words” in Study groups to drill just these.' });
     }
   }, [hardList, hardField, scopedWords, updateProfile, setSelected, pushToast]);
   /* pause or resume reviews of a group (users.groupState, per language) */
